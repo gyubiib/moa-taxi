@@ -1,0 +1,102 @@
+// MOA TAXI 공용 데이터 모델
+// 1~4번 파트가 모두 이 스키마를 함께 사용한다. 필드를 추가할 때는 팀원에게 알려주세요.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("PASSENGER") // PASSENGER | DRIVER
+  rideCount    Int      @default(0)            // 탑승(기사님은 운행) 횟수
+  onTimeCount  Int      @default(0)            // 약속 시간에 맞춰 탑승한 횟수 → 약속 지킴률
+  phone        String?
+  carModel     String?  // 기사님 전용
+  carNumber    String?  // 기사님 전용
+  demoKey      String?  @unique                // 데모 계정 바로 로그인용 키
+  createdAt    DateTime @default(now())
+
+  sessions     Session[]
+  memberships  RoomMember[]
+  hostedRooms  Room[]     @relation("RoomHost")
+  drivenRooms  Room[]     @relation("RoomDriver")
+  messages     Message[]
+}
+
+model Session {
+  id        String   @id // 랜덤 토큰 (쿠키 moa_session 값)
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Room {
+  id          String   @id @default(cuid())
+  regionId    String   // src/lib/regions.ts 의 지역 id (jeju, busan, osaka ...)
+  originName  String
+  originLat   Float
+  originLng   Float
+  destName    String
+  destLat     Float
+  destLng     Float
+  distanceKm  Float    // 예상 도로 거리
+  departAt    DateTime
+  capacity    Int      @default(7)
+  status      String   @default("RECRUITING") // RECRUITING(모집 중) | CLOSED(모집 완료)
+  hostId      String
+  driverId    String?  // 4번 파트(기사님)가 방을 수락하면 채워짐
+  createdAt   DateTime @default(now())
+
+  host        User         @relation("RoomHost", fields: [hostId], references: [id])
+  driver      User?        @relation("RoomDriver", fields: [driverId], references: [id])
+  members     RoomMember[]
+  messages    Message[]
+}
+
+model RoomMember {
+  id        String   @id @default(cuid())
+  roomId    String
+  userId    String
+  teamSize  Int      // 이 사용자가 데려오는 팀 인원(본인 포함)
+  confirmed Boolean  @default(false) // 참여 확정 여부
+  joinedAt  DateTime @default(now())
+
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+}
+
+model Message {
+  id        Int      @id @default(autoincrement()) // 증가하는 번호로 새 메시지만 가져온다
+  roomId    String
+  userId    String?  // SYSTEM 메시지는 null
+  type      String   // TEXT | LOCATION | IMAGE | SYSTEM
+  text      String?
+  lat       Float?
+  lng       Float?
+  imageId   String?
+  createdAt DateTime @default(now())
+
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  image     Image?   @relation(fields: [imageId], references: [id])
+
+  @@index([roomId, id])
+}
+
+model Image {
+  id        String    @id @default(cuid())
+  mime      String
+  data      Bytes
+  createdAt DateTime  @default(now())
+  messages  Message[]
+}
