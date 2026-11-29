@@ -78,6 +78,7 @@ export function toDetail(room: RoomWithRelations, viewer: User, prospectiveSize 
           trust: trustOf(room.driver),
           carModel: room.driver.carModel,
           carNumber: room.driver.carNumber,
+          confirmed: room.driverConfirmed,
         }
       : null,
     members: room.members.map((m) => ({

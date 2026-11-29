@@ -4,6 +4,8 @@ import { Suspense, useEffect, useState } from "react";
 import { toast, TrustBadge } from "@/components/ui";
 import type { Trust } from "@/lib/trust";
 import { api, errorMessage } from "@/lib/client";
+import { SeatStepper } from "@/components/driver/SeatStepper";
+import { checkCarModel, checkCarNumber, checkLicense } from "@/lib/driver";
 
 interface DemoAccount {
   key: string;
@@ -34,6 +36,13 @@ function LoginInner() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [demo, setDemo] = useState<DemoAccount[]>([]);
+  // 4번 파트: 기사님 가입 (체크하면 기사님용 가입 API로 보낸다. 승객 가입은 그대로)
+  const [asDriver, setAsDriver] = useState(false);
+  const [licenseNo, setLicenseNo] = useState("");
+  const [carModel, setCarModel] = useState("");
+  const [carNumber, setCarNumber] = useState("");
+  const [seatCount, setSeatCount] = useState(7);
+  const [signupCode, setSignupCode] = useState("");
 
   useEffect(() => {
     api<{ accounts: DemoAccount[] }>("/api/auth/demo", { redirectOn401: false })
@@ -45,8 +54,9 @@ function LoginInner() {
     setBusy(true);
     setError("");
     try {
-      await promise;
-      router.replace(next);
+      const res = (await promise) as { user?: { role?: string } } | undefined;
+      // 기사님 계정은 따로 가려는 곳이 없으면 기사님 페이지로 (4번 파트)
+      router.replace(res?.user?.role === "DRIVER" && next === "/" ? "/driver" : next);
       router.refresh();
     } catch (e) {
       setError(errorMessage(e));
@@ -56,6 +66,24 @@ function LoginInner() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (tab === "signup" && asDriver) {
+      const err = checkLicense(licenseNo) ?? checkCarModel(carModel) ?? checkCarNumber(carNumber);
+      if (err) {
+        setError(err);
+        return;
+      }
+      go(
+        api<{ user: { role: string } }>("/api/driver/signup", {
+          method: "POST",
+          body: JSON.stringify({ email, password, name, licenseNo, carModel, carNumber, seatCount, signupCode }),
+          redirectOn401: false,
+        }).then((r) => {
+          toast(`${name} 기사님, 가입을 환영해요! 🚐`);
+          return r;
+        }),
+      );
+      return;
+    }
     if (tab === "login") {
       go(api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }), redirectOn401: false }));
     } else {
@@ -146,6 +174,30 @@ function LoginInner() {
           className="rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-indigo-500"
           required
         />
+        {tab === "signup" && (
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={asDriver} onChange={(e) => setAsDriver(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
+              🚐 기사님으로 가입할게요
+            </label>
+            {asDriver && (
+              <div className="mt-3 flex flex-col gap-2">
+                <p className="text-[11px] text-slate-500">택시운전 자격 정보와 차량 정보를 확인한 뒤 기사님 계정이 만들어져요.</p>
+                <input value={licenseNo} onChange={(e) => setLicenseNo(e.target.value)} placeholder="택시운전 자격증 번호 (예: 11-23-012345)" inputMode="numeric" className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500" required />
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={carModel} onChange={(e) => setCarModel(e.target.value)} placeholder="차종 (예: 스타리아)" maxLength={30} className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500" required />
+                  <input value={carNumber} onChange={(e) => setCarNumber(e.target.value)} placeholder="차량번호 (서울 12바 3456)" maxLength={20} className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500" required />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-600">차량 인승 (운전석 포함)</span>
+                  <SeatStepper value={seatCount} onChange={setSeatCount} />
+                </div>
+                <input value={signupCode} onChange={(e) => setSignupCode(e.target.value)} placeholder="기사님 가입 코드" className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-indigo-500" required />
+                <p className="text-[11px] text-slate-400">가입 코드는 운영팀에서 받아요. (데모: MOA-DRIVER)</p>
+              </div>
+            )}
+          </div>
+        )}
         {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
         <button
           disabled={busy}

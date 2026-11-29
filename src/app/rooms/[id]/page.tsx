@@ -131,6 +131,16 @@ function RoomPageInner() {
     );
   }
 
+  function toggleDriverConfirm() {
+    if (!room?.driver) return;
+    const want = !room.driver.confirmed;
+    if (want && !window.confirm("이 방의 운행을 확정할까요?\n\n확정하면 승객들에게 알림이 가요.")) return;
+    action(
+      () => api(`/api/driver/rooms/${id}/confirm`, { method: "POST", body: JSON.stringify({ confirmed: want }) }),
+      want ? "운행을 확정했어요 ✅" : "운행 확정을 취소했어요.",
+    );
+  }
+
   const closeRecruit = () => {
     if (!window.confirm("지금 인원으로 모집을 마감할까요? 마감하면 인원과 요금이 확정돼요.")) return;
     action(() => api(`/api/rooms/${id}/close`, { method: "POST" }), "모집을 마감했어요 🎉");
@@ -318,7 +328,14 @@ function RoomPageInner() {
                 icon={!recruiting ? "🔒" : room.me.confirmed ? "↩️" : "✅"}
               />
             ) : (
-              <ActionButton disabled tone="done" label="기사님" icon="🚐" onClick={() => {}} />
+              // 기사님: 운행 확정 / 확정 취소 (4번 파트 API)
+              <ActionButton
+                onClick={toggleDriverConfirm}
+                disabled={acting}
+                tone={room.driver?.confirmed ? "done" : "primary"}
+                label={room.driver?.confirmed ? "확정 취소" : "참여 확정"}
+                icon={room.driver?.confirmed ? "↩️" : "✅"}
+              />
             )}
             <ActionButton onClick={() => setShowLocation(true)} label="위치공유" icon="📍" />
             <ActionButton onClick={() => fileRef.current?.click()} disabled={photoBusy} label={photoBusy ? "보내는 중" : "사진"} icon="📷" />

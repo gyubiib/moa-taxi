@@ -1,5 +1,6 @@
 import { ApiError, handle, json, readJson, requireUser } from "@/lib/api";
 import { db } from "@/lib/db";
+import { releaseDriverIfOverSeats } from "@/lib/driverServer";
 import { autoCloseIfReady, findRoom, occupiedOf, systemMessage, toDetail } from "@/lib/rooms";
 
 export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
@@ -20,6 +21,7 @@ export const POST = handle(async (req: Request, ctx: { params: Promise<{ id: str
 
     await tx.roomMember.create({ data: { roomId: id, userId: user.id, teamSize } });
     await systemMessage(id, `${user.name}님(${teamSize}명)이 참여했어요. 1인당 금액이 다시 계산되었어요.`, tx);
+    await releaseDriverIfOverSeats(tx, id); // 4번 파트: 기사님 차 좌석을 넘으면 배정 취소
     await autoCloseIfReady(id, tx);
   });
 

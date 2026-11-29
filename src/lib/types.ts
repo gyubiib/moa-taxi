@@ -19,6 +19,7 @@ export interface DriverDto {
   trust: Trust;
   carModel: string | null;
   carNumber: string | null;
+  confirmed: boolean; // 기사님 참여 확정 (4번 파트)
 }
 
 export interface RoomSummaryDto {

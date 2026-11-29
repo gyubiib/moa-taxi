@@ -21,6 +21,10 @@ model User {
   phone        String?
   carModel     String?  // 기사님 전용
   carNumber    String?  // 기사님 전용
+  seatCount    Int?     // 기사님 전용: 차량 인승(운전석 포함). null = 미설정 (4번 파트)
+  licenseNo    String?  // 기사님 전용: 택시운전 자격증 번호 (4번 파트)
+  serviceCity  String?  // 기사님 전용: 운행 도시 id (src/lib/driverAreas.ts). null = 전체 (4번 파트)
+  serviceDistrict String? // 기사님 전용: 운행 구 id. null = 도시 전체 (4번 파트)
   demoKey      String?  @unique                // 데모 계정 바로 로그인용 키
   createdAt    DateTime @default(now())
 
@@ -53,6 +57,8 @@ model Room {
   status      String   @default("RECRUITING") // RECRUITING(모집 중) | CLOSED(모집 완료)
   hostId      String
   driverId    String?  // 4번 파트(기사님)가 방을 수락하면 채워짐
+  driverConfirmed Boolean @default(false) // 기사님 참여 확정 (4번 파트)
+  completedAt DateTime? // 운행 완료 시각. 채워지면 약속 지킴률 기록 완료 (4번 파트)
   createdAt   DateTime @default(now())
 
   host        User         @relation("RoomHost", fields: [hostId], references: [id])
