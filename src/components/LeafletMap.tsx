@@ -7,7 +7,9 @@ export interface MapMarker {
   lat: number;
   lng: number;
   label?: string;
-  kind: "origin" | "dest" | "place" | "me" | "pin";
+  kind: "origin" | "dest" | "place" | "me" | "pin" | "pickup" | "dropoff";
+  /** 마커에 쓸 글자 (기본: 출발/도착/📍). 예: 경유지 번호 "1" */
+  text?: string;
   onClick?: () => void;
 }
 
@@ -15,8 +17,10 @@ export interface MapProps {
   center: [number, number];
   zoom?: number;
   markers?: MapMarker[];
-  /** 출발→도착 점선 */
-  route?: [[number, number], [number, number]] | null;
+  /** 경로 선: [lat, lng] 목록 (출발→도착 두 점이거나, 실제 도로 경로처럼 여러 점) */
+  route?: [number, number][] | null;
+  /** true 면 점선(직선 연결), false 면 실선(실제 도로 경로). 기본 true */
+  routeDashed?: boolean;
   /** 마커가 바뀌면 모두 보이게 맞춤 */
   fitKey?: string;
   onMapClick?: (lat: number, lng: number) => void;
@@ -29,6 +33,8 @@ const STYLES: Record<MapMarker["kind"], { bg: string; size: number; text?: strin
   dest: { bg: "#e11d48", size: 30, text: "도착" },
   me: { bg: "#16a34a", size: 26, text: "📍" },
   pin: { bg: "#f59e0b", size: 26, text: "📍" },
+  pickup: { bg: "#2563eb", size: 24, text: "승" },
+  dropoff: { bg: "#e11d48", size: 24, text: "하" },
   place: { bg: "#64748b", size: 12 },
 };
 
@@ -46,8 +52,12 @@ function icon(m: MapMarker) {
     className: "",
     iconSize: [s.size + 14, s.size],
     iconAnchor: [(s.size + 14) / 2, s.size],
-    html: `<div style="display:flex;align-items:center;justify-content:center;height:${s.size}px;padding:0 7px;border-radius:999px;background:${s.bg};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:nowrap">${s.text}</div>`,
+    html: `<div style="display:flex;align-items:center;justify-content:center;height:${s.size}px;padding:0 7px;border-radius:999px;background:${s.bg};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:nowrap">${escapeHtml(m.text ?? s.text ?? "")}</div>`,
   });
+}
+
+function escapeHtml(t: string) {
+  return t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 export default function LeafletMap({
@@ -55,6 +65,7 @@ export default function LeafletMap({
   zoom = 11,
   markers = [],
   route,
+  routeDashed = true,
   fitKey,
   onMapClick,
   interactive = true,
@@ -117,8 +128,8 @@ export default function LeafletMap({
     const g = layer.current;
     if (!g) return;
     g.clearLayers();
-    if (route) {
-      L.polyline(route, { color: "#4f46e5", weight: 4, dashArray: "8 8", opacity: 0.8 }).addTo(g);
+    if (route && route.length >= 2) {
+      L.polyline(route, routeDashed ? { color: "#4f46e5", weight: 4, dashArray: "8 8", opacity: 0.8 } : { color: "#4f46e5", weight: 5, opacity: 0.85 }).addTo(g);
     }
     for (const mk of markers) {
       const marker = L.marker([mk.lat, mk.lng], { icon: icon(mk), zIndexOffset: mk.kind === "place" ? 0 : 1000 });
@@ -126,7 +137,7 @@ export default function LeafletMap({
       if (mk.onClick) marker.on("click", mk.onClick);
       marker.addTo(g);
     }
-  }, [markers, route]);
+  }, [markers, route, routeDashed]);
 
   // 출발·도착 등 주요 마커가 모두 보이게 맞춘다
   useEffect(() => {

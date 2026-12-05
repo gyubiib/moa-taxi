@@ -53,12 +53,14 @@ model Room {
   destLng     Float
   distanceKm  Float    // 예상 도로 거리
   departAt    DateTime
-  capacity    Int      @default(7)
+  capacity    Int      @default(5)  // 최대 승객 수 (SERVICE_CONFIG.vehicleCapacity)
   status      String   @default("RECRUITING") // RECRUITING(모집 중) | CLOSED(모집 완료)
   hostId      String
   driverId    String?  // 4번 파트(기사님)가 방을 수락하면 채워짐
   driverConfirmed Boolean @default(false) // 기사님 참여 확정 (4번 파트)
   completedAt DateTime? // 운행 완료 시각. 채워지면 약속 지킴률 기록 완료 (4번 파트)
+  urgentCallAt DateTime? // 출발 20분 전까지 기사님이 없어 "급한 콜"을 띄운 시각 (src/lib/driverCall.ts)
+  noDriverAt   DateTime? // 배정 가능한 기사님이 없다고 승객에게 안내한 시각 → 방 취소·출발 시간 변경 안내
   createdAt   DateTime @default(now())
 
   host        User         @relation("RoomHost", fields: [hostId], references: [id])
@@ -73,6 +75,19 @@ model RoomMember {
   userId    String
   teamSize  Int      // 이 사용자가 데려오는 팀 인원(본인 포함)
   confirmed Boolean  @default(false) // 참여 확정 여부
+  // ↓ 1번 파트(메인)에서 입력하는 팀 정보. 2번처럼 teamSize만 보내고 참여하면 기본값(모름/없음)으로 저장된다
+  maleCount    Int     @default(0)     // 팀의 남성 인원
+  femaleCount  Int     @default(0)     // 팀의 여성 인원 (남+여=0 이면 성별 모름)
+  genderPref   String  @default("ANY") // 선호 합승: ANY(남녀 같이) | MALE_ONLY(남자만) | FEMALE_ONLY(여자만)
+  luggageLarge Int     @default(0)     // 큰 캐리어 개수
+  luggageSmall Int     @default(0)     // 작은 캐리어·배낭 개수
+  // 이 팀의 실제 승차·하차 지점 (null 이면 방의 출발지·도착지와 같음) → 3번 화면 경유지 경로
+  originName   String?
+  originLat    Float?
+  originLng    Float?
+  destName     String?
+  destLat      Float?
+  destLng      Float?
   joinedAt  DateTime @default(now())
 
   room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)

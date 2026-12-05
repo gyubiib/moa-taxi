@@ -52,7 +52,14 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
   const completable = canComplete(depart);
 
   return (
-    <article className={`rounded-2xl bg-white p-4 shadow-sm ring-1 ${mine && !done ? "ring-sky-300" : "ring-slate-200"}`}>
+    <article
+      className={`rounded-2xl bg-white p-4 shadow-sm ${room.urgent && !mine ? "ring-2 ring-rose-400" : `ring-1 ${mine && !done ? "ring-sky-300" : "ring-slate-200"}`}`}
+    >
+      {room.urgent && !mine && (
+        <p className="-mx-4 -mt-4 mb-3 rounded-t-2xl bg-rose-600 px-4 py-1.5 text-xs font-bold text-white">
+          🚨 급한 콜 · 출발 20분 전인데 기사님이 없어요. 먼저 수락하면 배정돼요
+        </p>
+      )}
       {/* 출발 시간 + 상태 */}
       <div className="flex items-start justify-between gap-2">
         <div>
@@ -114,7 +121,9 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
           </div>
           <div className="text-right">
             <p className="rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
-              일반 운행보다 +{formatMoney(earn.extra, cur)} (+{earn.extraRate}%)
+              일반 운행보다 {earn.extra >= 0 ? "+" : "−"}
+              {formatMoney(Math.abs(earn.extra), cur)} ({earn.extraRate >= 0 ? "+" : ""}
+              {earn.extraRate}%)
             </p>
             {earn.perHour !== null && <p className="mt-1 text-[11px] text-emerald-700">시간당 약 {formatMoney(earn.perHour, cur)}</p>}
           </div>
@@ -125,7 +134,7 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
             <dd className="font-semibold text-slate-600">{formatMoney(earn.original, cur)}</dd>
           </div>
           <div>
-            <dt className="text-slate-500">MOA 수입 ×1.3</dt>
+            <dt className="text-slate-500">MOA 수입(총 결제액)</dt>
             <dd className="font-semibold text-slate-700">{formatMoney(earn.revenue, cur)}</dd>
           </div>
           <div>
@@ -133,7 +142,7 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
             <dd className="font-semibold text-slate-600">−{formatMoney(earn.fee, cur)}</dd>
           </div>
         </dl>
-        <p className="mt-1 text-[10px] text-emerald-700/70">기사님 수입은 승객 수와 상관없이 같아요.</p>
+        <p className="mt-1 text-[10px] text-emerald-700/70">기사님 수입 = 승객 팀들의 총 결제액이라, 팀이 많이 모일수록 늘어나요.</p>
       </div>
 
       {/* 승객 */}

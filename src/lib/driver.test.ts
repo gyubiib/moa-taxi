@@ -37,16 +37,23 @@ describe("좌석·시간 규칙", () => {
 });
 
 describe("driverEarnings", () => {
-  it("실수령 = 원래 요금 × 1.3 − 수수료 10%, 일반 운행 대비 +17%", () => {
-    const fare = calculateFare({ config: getRegion("jeju")!.fare, distanceKm: 32, totalPeople: 5, teamSize: 1 });
+  it("기사님 수입 = 총 결제액 − 수수료 10%, 팀이 모일수록 일반 운행보다 더 번다", () => {
+    // 제주 32km → 원래 요금 28,800원, 1명 팀 4개 → 총 결제액 = 28,800 × 2.15 = 61,920원
+    const fare = calculateFare({ config: getRegion("jeju")!.fare, distanceKm: 32, teams: [1, 1, 1, 1], teamIndex: 0 });
     const e = driverEarnings(fare, 60);
     expect(e.original).toBe(28800);
-    expect(e.revenue).toBe(37440);
-    expect(e.fee).toBe(3744);
-    expect(e.net).toBe(33696);
-    expect(e.extra).toBe(33696 - 28800);
-    expect(e.extraRate).toBe(17);
-    expect(e.perHour).toBe(33696);
+    expect(e.revenue).toBe(61920);
+    expect(e.fee).toBe(6192);
+    expect(e.net).toBe(55728);
+    expect(e.extra).toBe(55728 - 28800);
+    expect(e.extraRate).toBe(94);
+    expect(e.perHour).toBe(55728);
+  });
+  it("한 팀만 타면 기사님 수입은 원래 요금 그대로 (수수료만큼 일반 운행보다 적다)", () => {
+    const fare = calculateFare({ config: getRegion("jeju")!.fare, distanceKm: 32, teams: [2], teamIndex: 0 });
+    const e = driverEarnings(fare);
+    expect(e.revenue).toBe(28800);
+    expect(e.extra).toBe(-2880);
   });
 });
 

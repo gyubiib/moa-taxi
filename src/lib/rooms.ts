@@ -2,7 +2,10 @@ import "server-only";
 import type { Message, Prisma, User } from "@prisma/client";
 import { ApiError } from "./api";
 import { db } from "./db";
+import { isGenderPref, roomGenderRule, sumLuggage, type GenderPref } from "./companion";
 import { calculateFare } from "./fare";
+import { callState } from "./callRules";
+import { planStops } from "./route";
 import { getRegion } from "./regions";
 import { trustOf } from "./trust";
 import type { MessageDto, RoomDetailDto, RoomStatus, RoomSummaryDto } from "./types";
@@ -42,6 +45,29 @@ export function toSummary(room: RoomWithRelations): RoomSummaryDto {
     hostName: room.host.name,
     hostTrust: trustOf(room.host),
     memberCount: room.members.length,
+    genderRule: roomGenderRule(room.members.map((m) => ({ genderPref: prefOf(m) }))),
+    luggage: sumLuggage(room.members),
+  };
+}
+
+export function prefOf(m: { genderPref: string }): GenderPref {
+  return isGenderPref(m.genderPref) ? m.genderPref : "ANY";
+}
+
+type MemberPoints = RoomWithRelations["members"][number];
+type RoomPoints = Pick<RoomWithRelations, "originName" | "originLat" | "originLng" | "destName" | "destLat" | "destLng">;
+
+/** 팀의 승차·하차 지점 (따로 입력하지 않았으면 방의 출발지·도착지) */
+export function memberTrip(room: RoomPoints, m: Pick<MemberPoints, "originName" | "originLat" | "originLng" | "destName" | "destLat" | "destLng">) {
+  const ownOrigin = m.originLat !== null && m.originLng !== null;
+  const ownDest = m.destLat !== null && m.destLng !== null;
+  return {
+    origin: ownOrigin
+      ? { name: m.originName || room.originName, lat: m.originLat!, lng: m.originLng! }
+      : { name: room.originName, lat: room.originLat, lng: room.originLng },
+    dest: ownDest
+      ? { name: m.destName || room.destName, lat: m.destLat!, lng: m.destLng! }
+      : { name: room.destName, lat: room.destLat, lng: room.destLng },
   };
 }
 
@@ -49,19 +75,17 @@ export function toSummary(room: RoomWithRelations): RoomSummaryDto {
 export function toDetail(room: RoomWithRelations, viewer: User, prospectiveSize = 1): RoomDetailDto {
   const region = getRegion(room.regionId);
   if (!region) throw new ApiError(500, "지역 설정을 찾을 수 없어요.");
-  const occupied = occupiedOf(room);
   const mine = room.members.find((m) => m.userId === viewer.id);
   const isDriver = room.driverId === viewer.id;
 
-  // 멤버면 현재 인원 기준, 아니면 내가 들어갔을 때 기준으로 계산
+  // 요금은 팀 구성으로 계산: 멤버면 지금 팀들 기준, 기사님은 지금 팀들 기준(첫 팀 시점),
+  // 아직 참여 전인 승객은 우리 팀이 마지막 팀으로 들어갔을 때 기준
   const teamSize = mine ? mine.teamSize : Math.max(1, Math.min(prospectiveSize, room.capacity));
-  const totalPeople = mine ? Math.max(occupied, 1) : occupied + teamSize;
-  const fare = calculateFare({
-    config: region.fare,
-    distanceKm: room.distanceKm,
-    totalPeople: Math.max(totalPeople, teamSize),
-    teamSize,
-  });
+  const current = room.members.map((m) => m.teamSize);
+  const asDriver = !mine && (isDriver || viewer.role === "DRIVER") && current.length > 0;
+  const teams = mine || asDriver ? current : [...current, teamSize];
+  const teamIndex = mine ? room.members.indexOf(mine) : asDriver ? 0 : teams.length - 1;
+  const fare = calculateFare({ config: region.fare, distanceKm: room.distanceKm, teams, teamIndex });
 
   return {
     ...toSummary(room),
@@ -81,14 +105,32 @@ export function toDetail(room: RoomWithRelations, viewer: User, prospectiveSize 
           confirmed: room.driverConfirmed,
         }
       : null,
-    members: room.members.map((m) => ({
-      userId: m.userId,
-      name: m.user.name,
-      trust: trustOf(m.user),
-      teamSize: m.teamSize,
-      confirmed: m.confirmed,
-      isHost: m.userId === room.hostId,
-    })),
+    members: room.members.map((m) => {
+      const t = memberTrip(room, m);
+      return {
+        userId: m.userId,
+        name: m.user.name,
+        trust: trustOf(m.user),
+        teamSize: m.teamSize,
+        confirmed: m.confirmed,
+        isHost: m.userId === room.hostId,
+        maleCount: m.maleCount,
+        femaleCount: m.femaleCount,
+        genderPref: prefOf(m),
+        luggageLarge: m.luggageLarge,
+        luggageSmall: m.luggageSmall,
+        originName: t.origin.name,
+        destName: t.dest.name,
+      };
+    }),
+    call: callState({
+      departAt: room.departAt,
+      hasDriver: !!room.driverId,
+      completed: !!room.completedAt,
+      urgentCallAt: room.urgentCallAt,
+      noDriverAt: room.noDriverAt,
+    }),
+    stops: planStops(room.members.map((m) => ({ teamName: m.user.name, ...memberTrip(room, m) }))),
     allConfirmed: room.members.length > 0 && room.members.every((m) => m.confirmed),
     me: {
       isMember: !!mine,

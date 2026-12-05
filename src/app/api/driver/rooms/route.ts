@@ -6,10 +6,12 @@
 import { handle, json } from "@/lib/api";
 import { db } from "@/lib/db";
 import type { DriverRoomDto } from "@/lib/driver";
+import { canDriverTake, loadCallDrivers, syncDriverCalls } from "@/lib/driverCall";
 import { driverRoomInclude, requireDriver, toDriverRoom } from "@/lib/driverServer";
 
 export const GET = handle(async () => {
   const user = await requireDriver();
+  await syncDriverCalls(); // 출발 20분 전 급한 콜 확인
   const now = Date.now();
   const rows = await db.room.findMany({
     where: {
@@ -21,6 +23,14 @@ export const GET = handle(async () => {
     include: driverRoomInclude,
     orderBy: { departAt: "asc" },
   });
-  const rooms = rows.map((r) => toDriverRoom(r, user.id)).filter((r): r is DriverRoomDto => r !== null);
+  // 급한 콜: 기사님이 아직 없고 콜이 열린 방 중 내가 받을 수 있는 방
+  const me = (await loadCallDrivers()).find((d) => d.id === user.id);
+  const rooms = rows
+    .map((r) => {
+      const dto = toDriverRoom(r, user.id);
+      if (dto && !r.driverId && r.urgentCallAt && me) dto.urgent = canDriverTake(me, r);
+      return dto;
+    })
+    .filter((r): r is DriverRoomDto => r !== null);
   return json({ rooms });
 });

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CallBanner, RescheduleSheet } from "@/components/room/CallBanner";
 import { LocationPicker } from "@/components/room/LocationPicker";
 import { MessageList } from "@/components/room/MessageList";
 import { RoomInfo } from "@/components/room/RoomInfo";
@@ -14,8 +15,10 @@ import { Stepper } from "@/components/Stepper";
 import { Spinner, toast, useTick } from "@/components/ui";
 import { useMe } from "@/components/useMe";
 import { api, errorMessage, shrinkImage } from "@/lib/client";
+import { checkCompanion, genderPrefLabel, luggageText, prefAllowedFor } from "@/lib/companion";
 import { formatMoney } from "@/lib/fare";
 import { checkMessage } from "@/lib/moderation";
+import { loadTripForm, type TripForm } from "@/lib/tripProfile";
 import type { MessageDto, RoomDetailDto } from "@/lib/types";
 
 function RoomPageInner() {
@@ -25,7 +28,18 @@ function RoomPageInner() {
   const me = useMe();
   useTick();
 
-  const [joinSize, setJoinSize] = useState(() => Math.max(1, Number(sp.get("size")) || 1));
+  // 참여할 때 보낼 우리 팀 정보: 남·여 인원은 여기서 고치고, 선호 합승·짐·승하차 지점은 1번 메인에서 입력한 값을 쓴다
+  const [team, setTeam] = useState({ male: 0, female: 0 });
+  const [profile, setProfile] = useState<Partial<TripForm> | null>(null);
+  useEffect(() => {
+    const saved = loadTripForm();
+    // sessionStorage 는 브라우저에만 있으므로 마운트 후에 읽는다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setProfile(saved);
+    if (saved && (saved.maleCount ?? 0) + (saved.femaleCount ?? 0) > 0) setTeam({ male: saved.maleCount ?? 0, female: saved.femaleCount ?? 0 });
+  }, []);
+  const teamTotal = team.male + team.female;
+  const joinSize = teamTotal || Math.max(1, Number(sp.get("size")) || 1); // 요금 미리보기용
   const { room, setRoom, messages, mergeMessages, state, errorText, refresh } = useRoomSync(id, joinSize);
 
   const [expanded, setExpanded] = useState<boolean | null>(null);
@@ -37,6 +51,7 @@ function RoomPageInner() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [fareFlash, setFareFlash] = useState(false);
   const [blocked, setBlocked] = useState("");
+  const [showReschedule, setShowReschedule] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -54,14 +69,14 @@ function RoomPageInner() {
   // 참여 전에는 정보를 펼쳐서, 참여 후에는 접어서 채팅을 넓게
   const isExpanded = expanded ?? !canChat;
 
-  // 인원이 바뀌어 1인당 금액이 달라지면 알려준다
+  // 팀 구성이 바뀌어 우리 팀 인당 금액이 달라지면 알려준다
   useEffect(() => {
     if (!room) return;
     const cur = room.fare.perPerson;
     const prev = prevPerPerson.current;
     prevPerPerson.current = cur;
     if (prev !== null && prev !== cur && room.me.isMember) {
-      toast(`인원이 바뀌어 1인당 금액이 ${formatMoney(prev, room.fare.currency)} → ${formatMoney(cur, room.fare.currency)}로 바뀌었어요`);
+      toast(`팀 구성이 바뀌어 우리 팀 인당 금액이 ${formatMoney(prev, room.fare.currency)} → ${formatMoney(cur, room.fare.currency)}로 바뀌었어요`);
       setFareFlash(true);
       const t = setTimeout(() => setFareFlash(false), 1500);
       return () => clearTimeout(t);
@@ -114,9 +129,25 @@ function RoomPageInner() {
     }
   }
 
+  const teamGender = { maleCount: team.male, femaleCount: team.female };
+  const joinPref = profile?.genderPref && prefAllowedFor(profile.genderPref, teamGender) ? profile.genderPref : "ANY";
+  const joinLuggage = { luggageLarge: profile?.luggageLarge ?? 0, luggageSmall: profile?.luggageSmall ?? 0 };
+  const compat = room ? checkCompanion(room.members, { ...teamGender, genderPref: joinPref }) : { ok: true as const };
+
   const join = () =>
     action(async () => {
-      const res = await api<{ room: RoomDetailDto }>(`/api/rooms/${id}/join`, { method: "POST", body: JSON.stringify({ teamSize: effSize }) });
+      const res = await api<{ room: RoomDetailDto }>(`/api/rooms/${id}/join`, {
+        method: "POST",
+        body: JSON.stringify({
+          teamSize: teamTotal,
+          ...teamGender,
+          genderPref: joinPref,
+          ...joinLuggage,
+          // 메인에서 입력한 내 출발지·도착지가 방과 다르면 경유지로 추가된다 (서버가 10km 이내만 받음)
+          myOrigin: profile?.origin ?? null,
+          myDest: profile?.dest ?? null,
+        }),
+      });
       setExpanded(false);
       return res;
     }, "방에 참여했어요! 채팅으로 탑승 장소를 정해 보세요.");
@@ -145,6 +176,30 @@ function RoomPageInner() {
     if (!window.confirm("지금 인원으로 모집을 마감할까요? 마감하면 인원과 요금이 확정돼요.")) return;
     action(() => api(`/api/rooms/${id}/close`, { method: "POST" }), "모집을 마감했어요 🎉");
   };
+
+  /** 기사님이 없는 방: 참여자 누구나 출발 시간 변경 */
+  const reschedule = (departAt: Date) =>
+    action(async () => {
+      const res = await api<{ room: RoomDetailDto }>(`/api/rooms/${id}/reschedule`, {
+        method: "POST",
+        body: JSON.stringify({ departAt: departAt.toISOString() }),
+      });
+      setShowReschedule(false);
+      return res;
+    }, "출발 시간을 바꿨어요. 동승자들에게 채팅으로 알려 주세요.");
+
+  /** 기사님이 없는 방: 참여자 누구나 방 취소 (방과 채팅이 모두 지워짐) */
+  async function cancelRoom() {
+    if (!window.confirm("방을 취소할까요?\n\n방과 채팅이 모두 지워지고, 다른 참여자들도 더 이상 이 방에 들어올 수 없어요.")) return;
+    setMenuOpen(false);
+    try {
+      await api(`/api/rooms/${id}/cancel`, { method: "POST" });
+      toast("방을 취소했어요.");
+      router.push("/");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
 
   async function leave() {
     if (!window.confirm("방을 나갈까요?")) return;
@@ -225,7 +280,7 @@ function RoomPageInner() {
       <Centered>
         <p className="text-4xl">🫥</p>
         <p className="mt-2 font-bold">방을 찾을 수 없어요</p>
-        <p className="mt-1 text-sm text-slate-500">모든 참여자가 나가서 방이 사라졌을 수 있어요.</p>
+        <p className="mt-1 text-sm text-slate-500">방이 취소되었거나, 모든 참여자가 나가서 사라졌을 수 있어요.</p>
         <Link href="/" className="mt-4 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white">
           메인으로
         </Link>
@@ -284,6 +339,22 @@ function RoomPageInner() {
                       🔒 모집 마감
                     </button>
                   )}
+                  {room.me.isMember && !room.driver && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setShowReschedule(true);
+                        }}
+                        className="block w-full px-4 py-3 text-left hover:bg-slate-50"
+                      >
+                        🕐 출발 시간 변경
+                      </button>
+                      <button onClick={cancelRoom} className="block w-full px-4 py-3 text-left text-rose-600 hover:bg-slate-50">
+                        🗑️ 방 취소
+                      </button>
+                    </>
+                  )}
                   <button onClick={leave} className="block w-full px-4 py-3 text-left text-rose-600 hover:bg-slate-50">
                     🚪 방 나가기
                   </button>
@@ -293,6 +364,8 @@ function RoomPageInner() {
           </div>
         )}
       </header>
+
+      <CallBanner room={room} onReschedule={() => setShowReschedule(true)} onCancel={cancelRoom} />
 
       <RoomInfo
         room={room}
@@ -380,25 +453,46 @@ function RoomPageInner() {
             <p className="py-2 text-center text-sm text-slate-500">자리가 모두 찼어요.</p>
           ) : (
             <>
-              <div className="mb-2 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-bold">우리 팀 인원</p>
-                  <p className="text-[11px] text-slate-500">남은 자리 {left}개</p>
-                </div>
-                <Stepper value={effSize} min={1} max={left} onChange={setJoinSize} />
+              <div className="mb-1 flex items-baseline justify-between">
+                <p className="text-sm font-bold">우리 팀 인원</p>
+                <p className={`text-[11px] ${teamTotal > left ? "font-semibold text-rose-500" : "text-slate-500"}`}>
+                  {teamTotal}명 선택 · 남은 자리 {left}개
+                </p>
               </div>
+              <div className="mb-1.5 grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between rounded-xl bg-blue-50/60 py-1 pl-3 pr-1">
+                  <span className="text-sm font-semibold text-blue-700">남</span>
+                  <Stepper value={team.male} min={0} max={Math.max(0, left - team.female)} onChange={(n) => setTeam((t) => ({ ...t, male: n }))} />
+                </div>
+                <div className="flex items-center justify-between rounded-xl bg-rose-50/60 py-1 pl-3 pr-1">
+                  <span className="text-sm font-semibold text-rose-600">여</span>
+                  <Stepper value={team.female} min={0} max={Math.max(0, left - team.male)} onChange={(n) => setTeam((t) => ({ ...t, female: n }))} />
+                </div>
+              </div>
+              <p className="mb-2 text-[11px] text-slate-500">
+                선호 합승 {genderPrefLabel(joinPref)} · 🧳 {luggageText(joinLuggage)}
+                <span className="text-slate-400"> (메인에서 입력한 값)</span>
+              </p>
+              {teamTotal > 0 && !compat.ok && (
+                <p className="mb-2 rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs font-medium text-violet-700">🚫 {compat.reason}</p>
+              )}
               <button
                 onClick={join}
-                disabled={acting}
+                disabled={acting || teamTotal < 1 || teamTotal > left || !compat.ok}
                 className="w-full rounded-2xl bg-indigo-600 py-3.5 font-extrabold text-white shadow-lg shadow-indigo-200 disabled:opacity-50"
               >
-                {effSize}명으로 참여하기 · {formatMoney(room.fare.teamPay, room.fare.currency)}
+                {teamTotal < 1
+                  ? "남·여 인원을 선택해 주세요"
+                  : `${effSize}명으로 참여하기 · ${formatMoney(room.fare.teamPay, room.fare.currency)}`}
               </button>
             </>
           )}
         </footer>
       )}
 
+      {showReschedule && (
+        <RescheduleSheet current={room.departAt} busy={acting} onSubmit={reschedule} onClose={() => setShowReschedule(false)} />
+      )}
       {showLocation && origin && <LocationPicker origin={origin} onSend={sendLocation} onClose={() => setShowLocation(false)} />}
     </div>
   );

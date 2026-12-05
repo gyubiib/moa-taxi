@@ -15,7 +15,7 @@ export interface FareConfig {
   baseFare: number;        // 기본요금 (현지 통화)
   baseDistanceKm: number;  // 기본요금으로 가는 거리
   perKmFare: number;       // 기본거리 이후 1km당 요금
-  roundUnit: number;       // 1인당 금액 올림 단위 (원화 100원 기준에 맞춘 현지 단위)
+  roundUnit: number;       // 인당 결제액 올림 단위 (원화 100원 기준에 맞춘 현지 단위)
   krwPerUnit: number;      // 고정 환율: 현지 통화 1단위 = ?원
 }
 
@@ -235,9 +235,12 @@ export function resolveTripRegion(
 
 /** 매칭/운영 설정값 (모든 파트 공용) */
 export const SERVICE_CONFIG = {
-  vehicleCapacity: 7,      // 벤티 한 대 최대 승객 수(기사님 제외)
-  promotionRate: 0.3,      // 기사님 수입 = 원래 요금 × 1.3
-  platformFeeRate: 0.1,    // 기사님 수입에서 떼는 플랫폼 수수료
+  vehicleCapacity: 5,      // 한 대 최대 승객 수(기사님 제외). 요금 공식이 최대 5명 기준
+  // 총 결제액 = 원래 요금 F × (fareBase + farePerTeam × 팀 수 − farePerPerson × 총인원), 팀이 1개면 F 그대로 (src/lib/fare.ts)
+  fareBase: 1.35,
+  farePerTeam: 0.25,
+  farePerPerson: 0.05,
+  platformFeeRate: 0.1,    // 기사님 수입(= 총 결제액)에서 떼는 플랫폼 수수료
   matchTimeWindowMin: 30,  // 출발 시각 ±30분
   matchRadiusKm: 3,        // 출발지·도착지 각각 3km 이내
   roadFactor: 1.3,         // 직선거리 → 예상 도로거리 보정

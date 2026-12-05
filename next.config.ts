@@ -9,7 +9,8 @@ const localIps = Object.values(os.networkInterfaces())
   .map((n) => n!.address);
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: localIps,
+  // Cloudflare 임시 터널(https://xxx.trycloudflare.com)로 공개 시연할 때도 허용
+  allowedDevOrigins: [...localIps, "*.trycloudflare.com"],
   // 시연 중 화면 왼쪽 아래 Next.js 표시가 버튼을 가리지 않도록 숨김 (오류는 그대로 표시됨)
   devIndicators: false,
   turbopack: {

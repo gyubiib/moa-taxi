@@ -42,7 +42,9 @@ export function toDriverRoom(room: DriverRoomRow, driverId: string): DriverRoomD
   const region = getRegion(room.regionId);
   if (!region) return null;
   const occupied = occupiedOf(room);
-  const fare = calculateFare({ config: region.fare, distanceKm: room.distanceKm, totalPeople: Math.max(occupied, 1), teamSize: 1 });
+  // 기사님 수입(= 총 결제액)은 방에 탄 팀 구성으로 정해진다. 팀이 없으면 한 명 기준
+  const teams = room.members.length > 0 ? room.members.map((m) => m.teamSize) : [1];
+  const fare = calculateFare({ config: region.fare, distanceKm: room.distanceKm, teams, teamIndex: 0 });
   return {
     id: room.id,
     regionId: room.regionId,
@@ -74,6 +76,7 @@ export function toDriverRoom(room: DriverRoomRow, driverId: string): DriverRoomD
     driverConfirmed: room.driverConfirmed,
     completedAt: room.completedAt ? room.completedAt.toISOString() : null,
     fare,
+    urgent: false, // 기사님별로 GET /api/driver/rooms 에서 채운다
   };
 }
 

@@ -55,7 +55,10 @@ export default function DriverPage() {
   const lists = useMemo(() => {
     const all = rooms ?? [];
     return {
-      open: all.filter((r) => r.assignment === "open" && inServiceArea(r.area, settings?.serviceCity ?? null, settings?.serviceDistrict ?? null)),
+      // 급한 콜(출발 20분 전 기사님 없음)을 맨 위로
+      open: all
+        .filter((r) => r.assignment === "open" && inServiceArea(r.area, settings?.serviceCity ?? null, settings?.serviceDistrict ?? null))
+        .sort((a, b) => Number(b.urgent) - Number(a.urgent)),
       mine: all.filter((r) => r.assignment === "mine" && !r.completedAt),
       done: all.filter((r) => r.assignment === "mine" && r.completedAt).reverse(),
     };

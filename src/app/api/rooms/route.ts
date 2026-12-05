@@ -4,6 +4,7 @@ import { estimateRoadKm } from "@/lib/fare";
 import { isMatch } from "@/lib/match";
 import { resolveTripRegion, SERVICE_CONFIG } from "@/lib/regions";
 import { occupiedOf, systemMessage, toSummary } from "@/lib/rooms";
+import { memberData, parseTeam, teamText, type TeamBody } from "@/lib/teamInput";
 
 function num(v: string | null) {
   const n = Number(v);
@@ -55,7 +56,7 @@ export const GET = handle(async (req: Request) => {
   return json({ rooms: result });
 });
 
-interface CreateBody {
+interface CreateBody extends TeamBody {
   regionId?: string;
   originName?: string;
   originLat?: number;
@@ -64,10 +65,12 @@ interface CreateBody {
   destLat?: number;
   destLng?: number;
   departAt?: string;
-  teamSize?: number;
 }
 
-/** 방 만들기: 만든 사람이 방장으로 바로 참여한다. 응답: { id } */
+/**
+ * 방 만들기: 만든 사람이 방장으로 바로 참여한다. 응답: { id }
+ * 팀 정보(maleCount, femaleCount, genderPref, luggageLarge, luggageSmall)는 선택 — 참여 API와 같다
+ */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
   if (user.role === "DRIVER") throw new ApiError(403, "기사님 계정으로는 승객 방을 만들 수 없어요.");
@@ -92,10 +95,7 @@ export const POST = handle(async (req: Request) => {
   if (Number.isNaN(departAt.getTime())) throw new ApiError(400, "출발 시간을 선택해 주세요.");
   if (departAt.getTime() < Date.now() - 5 * 60 * 1000) throw new ApiError(400, "지난 시간으로는 방을 만들 수 없어요.");
 
-  const teamSize = Number(b.teamSize);
-  if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > SERVICE_CONFIG.vehicleCapacity) {
-    throw new ApiError(400, `팀 인원은 1~${SERVICE_CONFIG.vehicleCapacity}명이어야 해요.`);
-  }
+  const team = parseTeam(b);
 
   const room = await db.$transaction(async (tx) => {
     const created = await tx.room.create({
@@ -111,10 +111,10 @@ export const POST = handle(async (req: Request) => {
         departAt,
         capacity: SERVICE_CONFIG.vehicleCapacity,
         hostId: user.id,
-        members: { create: { userId: user.id, teamSize } },
+        members: { create: { userId: user.id, ...memberData(team, null, null) } },
       },
     });
-    await systemMessage(created.id, `${user.name}님(${teamSize}명)이 방을 만들었어요. 탑승 장소와 시간을 채팅으로 정해 보세요!`, tx);
+    await systemMessage(created.id, `${user.name}님(${teamText(team)})이 방을 만들었어요. 탑승 장소와 시간을 채팅으로 정해 보세요!`, tx);
     return created;
   });
   return json({ id: room.id }, 201);

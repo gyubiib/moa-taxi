@@ -31,7 +31,7 @@ export function driverTitle(name: string): string {
 
 export interface DriverEarnings {
   original: number;   // 일반 운행(미터기) 요금
-  revenue: number;    // MOA 운행 수입 (원래 요금 × 1.3)
+  revenue: number;    // MOA 운행 수입 (= 승객 총 결제액, src/lib/fare.ts)
   fee: number;        // 플랫폼 수수료
   net: number;        // 실수령
   extra: number;      // 일반 운행보다 더 받는 금액 (실수령 − 일반 요금)
@@ -132,5 +132,7 @@ export interface DriverRoomDto {
   assignment: Assignment;
   driverConfirmed: boolean;
   completedAt: string | null;
-  fare: FareBreakdown;       // 현재 인원 기준 (기사님 수입은 인원과 상관없음)
+  fare: FareBreakdown;       // 현재 팀 구성 기준 (기사님 수입 = 총 결제액)
+  /** 출발 20분 전 급한 콜이고, 이 기사님이 받을 수 있는 방 (운행 지역·좌석·다른 운행과 안 겹침) — src/lib/driverCall.ts */
+  urgent: boolean;
 }

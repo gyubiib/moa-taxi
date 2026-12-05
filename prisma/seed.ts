@@ -18,6 +18,7 @@ type UserSeed = {
   demoKey?: string;
   carModel?: string;
   carNumber?: string;
+  serviceCity?: string; // 기사님 운행 도시 (src/lib/driverAreas.ts). 없으면 전체 지역
 };
 
 const USERS: UserSeed[] = [
@@ -29,10 +30,24 @@ const USERS: UserSeed[] = [
   { key: "P2", email: "sehun@moa.taxi", name: "오세훈", rides: 8, onTime: 6 },
   { key: "P3", email: "jiwoo@moa.taxi", name: "한지우", rides: 30, onTime: 30 },
   { key: "P4", email: "taeyun@moa.taxi", name: "강태윤", rides: 3, onTime: 3 },
-  { key: "D2", email: "busan.driver@moa.taxi", name: "윤성호 기사님", role: "DRIVER", rides: 287, onTime: 280, carModel: "카니발 하이리무진", carNumber: "부산 34사 7788" },
-  { key: "D3", email: "osaka.driver@moa.taxi", name: "사토 켄지 기사님", role: "DRIVER", rides: 154, onTime: 150, carModel: "토요타 하이에이스", carNumber: "なにわ 500 あ 12-34" },
-  { key: "D4", email: "danang.driver@moa.taxi", name: "응우옌 반 안 기사님", role: "DRIVER", rides: 96, onTime: 92, carModel: "포드 트랜짓 16인승", carNumber: "43A-123.45" },
+  { key: "D2", email: "busan.driver@moa.taxi", name: "윤성호 기사님", role: "DRIVER", rides: 287, onTime: 280, carModel: "카니발 하이리무진", carNumber: "부산 34사 7788", serviceCity: "busan" },
+  { key: "D3", email: "osaka.driver@moa.taxi", name: "사토 켄지 기사님", role: "DRIVER", rides: 154, onTime: 150, carModel: "토요타 하이에이스", carNumber: "なにわ 500 あ 12-34", serviceCity: "osaka" },
+  { key: "D4", email: "danang.driver@moa.taxi", name: "응우옌 반 안 기사님", role: "DRIVER", rides: 96, onTime: 92, carModel: "포드 트랜짓 16인승", carNumber: "43A-123.45", serviceCity: "danang" },
 ];
+
+type Point = { name: string; lat: number; lng: number };
+type MemberSeed = {
+  user: string;
+  size: number;
+  confirmed?: boolean;
+  m?: number;                              // 남성 인원
+  f?: number;                              // 여성 인원 (m+f 는 size 와 같아야 함)
+  pref?: "ANY" | "MALE_ONLY" | "FEMALE_ONLY"; // 선호 합승
+  big?: number;                            // 큰 캐리어
+  small?: number;                          // 작은 캐리어·배낭
+  from?: Point;                            // 방 출발지와 다른 승차 지점 (경유지)
+  to?: Point;                              // 방 도착지와 다른 하차 지점 (경유지)
+};
 
 type RoomSeed = {
   region: string;
@@ -40,7 +55,7 @@ type RoomSeed = {
   to: string;
   inMinutes: number;
   host: string;
-  members: { user: string; size: number; confirmed?: boolean }[]; // 첫 번째가 방장
+  members: MemberSeed[]; // 첫 번째가 방장
   driver?: string;
   chat?: [string, string][]; // [사용자 key, 메시지]
 };
@@ -48,7 +63,10 @@ type RoomSeed = {
 const ROOMS: RoomSeed[] = [
   {
     region: "jeju", from: "제주국제공항", to: "중문관광단지", inMinutes: 180, host: "A", driver: "D1",
-    members: [{ user: "A", size: 2 }, { user: "B", size: 1 }],
+    members: [
+      { user: "A", size: 2, f: 2, big: 2 },
+      { user: "B", size: 1, m: 1, small: 1, to: { name: "색달해수욕장", lat: 33.2436, lng: 126.4096 } },
+    ],
     chat: [
       ["A", "안녕하세요! 저희는 친구랑 둘이에요 😊"],
       ["B", "반갑습니다~ 저는 혼자 여행 중이에요"],
@@ -57,39 +75,58 @@ const ROOMS: RoomSeed[] = [
   },
   {
     region: "jeju", from: "제주국제공항", to: "성산일출봉", inMinutes: 120, host: "P1", driver: "D1",
-    members: [{ user: "P1", size: 2 }, { user: "P2", size: 1, confirmed: true }],
+    members: [
+      { user: "P1", size: 2, m: 1, f: 1, big: 1, small: 1 },
+      { user: "P2", size: 1, confirmed: true, m: 1, big: 1, from: { name: "제주시청", lat: 33.4996, lng: 126.5312 }, to: { name: "섭지코지", lat: 33.424, lng: 126.931 } },
+    ],
     chat: [["P1", "성산 가시는 분 환영합니다! 짐 많으신 분은 미리 말씀해 주세요"], ["P2", "저는 캐리어 하나예요"]],
   },
   {
+    // 출발 10~20분 전인데 기사님이 없는 방 → db:reset 직후 채팅방이나 기사님 화면을 열면 🚨 급한 콜이 뜨고,
+    // 출발 10분 전까지 아무도 수락하지 않으면 "배정 가능한 기사님이 없어요" 안내 + 시간 변경·방 취소 버튼
+    region: "jeju", from: "동문재래시장", to: "함덕해수욕장", inMinutes: 10, host: "C",
+    members: [
+      { user: "C", size: 1, f: 1, small: 1 },
+      { user: "P2", size: 1, m: 1, big: 1 },
+    ],
+    chat: [["C", "곧 출발인데 기사님이 아직 안 잡혔네요 😥"]],
+  },
+  {
     region: "jeju", from: "동문재래시장", to: "협재해수욕장", inMinutes: 300, host: "P3",
-    members: [{ user: "P3", size: 3 }],
-    chat: [["P3", "협재에서 노을 보실 분~ 세 명이서 출발해요"]],
+    members: [{ user: "P3", size: 3, f: 3, pref: "FEMALE_ONLY", small: 3 }],
+    chat: [["P3", "협재에서 노을 보실 분~ 여자 셋이서 출발해요. 여성분만 함께해요!"]],
   },
   {
     region: "busan", from: "김해국제공항", to: "해운대해수욕장", inMinutes: 90, host: "P4", driver: "D2",
-    members: [{ user: "P4", size: 2, confirmed: true }, { user: "C", size: 2 }],
+    members: [
+      { user: "P4", size: 2, confirmed: true, m: 2, big: 2 },
+      { user: "C", size: 2, f: 2, big: 1, small: 1 },
+    ],
     chat: [["P4", "해운대 숙소로 바로 가요!"], ["C", "저희도 해운대 근처예요. 국내선 도착장에서 봬요"]],
   },
   {
     region: "gangneung", from: "강릉역", to: "안목해변 커피거리", inMinutes: 240, host: "P3",
-    members: [{ user: "P3", size: 1 }],
+    members: [{ user: "P3", size: 1, f: 1, small: 1 }],
   },
   {
     region: "gyeongju", from: "신경주역", to: "불국사", inMinutes: 60 * 24, host: "B",
-    members: [{ user: "B", size: 1 }],
+    members: [{ user: "B", size: 1, m: 1, pref: "MALE_ONLY", small: 1 }],
   },
   {
     region: "osaka", from: "간사이국제공항", to: "도톤보리", inMinutes: 360, host: "C", driver: "D3",
-    members: [{ user: "C", size: 2 }, { user: "P1", size: 1 }],
+    members: [
+      { user: "C", size: 2, f: 2, big: 2 },
+      { user: "P1", size: 1, f: 1, big: 1 },
+    ],
     chat: [["C", "오사카 첫 여행이에요! 도톤보리 쪽 호텔 가요"], ["D3", "こんにちは! 한국어 조금 해요. 1층 도착 로비에서 기다릴게요."]],
   },
   {
     region: "danang", from: "다낭국제공항", to: "호이안 올드타운", inMinutes: 60 * 26, host: "P4", driver: "D4",
-    members: [{ user: "P4", size: 4 }],
+    members: [{ user: "P4", size: 4, m: 2, f: 2, big: 4 }],
   },
   {
     region: "bangkok", from: "수완나품공항", to: "카오산로드", inMinutes: 480, host: "P2",
-    members: [{ user: "P2", size: 1 }],
+    members: [{ user: "P2", size: 1, m: 1, small: 1 }],
   },
 ];
 
@@ -120,6 +157,7 @@ async function main() {
         demoKey: u.demoKey,
         carModel: u.carModel,
         carNumber: u.carNumber,
+        serviceCity: u.serviceCity,
         passwordHash,
       },
     });
@@ -154,11 +192,27 @@ async function main() {
     });
     for (const m of r.members) {
       await db.roomMember.create({
-        data: { roomId: room.id, userId: ids[m.user], teamSize: m.size, confirmed: !!m.confirmed },
+        data: {
+          roomId: room.id,
+          userId: ids[m.user],
+          teamSize: m.size,
+          confirmed: !!m.confirmed,
+          maleCount: m.m ?? 0,
+          femaleCount: m.f ?? 0,
+          genderPref: m.pref ?? "ANY",
+          luggageLarge: m.big ?? 0,
+          luggageSmall: m.small ?? 0,
+          originName: m.from?.name,
+          originLat: m.from?.lat,
+          originLng: m.from?.lng,
+          destName: m.to?.name,
+          destLat: m.to?.lat,
+          destLng: m.to?.lng,
+        },
       });
       if (m !== host) {
         await db.message.create({
-          data: { roomId: room.id, type: "SYSTEM", text: `${names[m.user]}님(${m.size}명)이 참여했어요. 1인당 금액이 다시 계산되었어요.` },
+          data: { roomId: room.id, type: "SYSTEM", text: `${names[m.user]}님(${m.size}명)이 참여했어요. 팀당 금액이 다시 계산되었어요.` },
         });
       }
     }

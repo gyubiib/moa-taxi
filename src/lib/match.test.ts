@@ -9,7 +9,7 @@ const room: RoomLike = {
   destLat: 33.459,
   destLng: 126.9425,
   departAt: base,
-  capacity: 7,
+  capacity: 5,
   status: "RECRUITING",
   occupied: 3,
 };

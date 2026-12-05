@@ -143,8 +143,8 @@ function RoomsInner() {
     if (joiningId) return;
     const ok = window.confirm(
       `이 방에 참여할까요?\n\n${room.originName} → ${room.destName}\n${formatDateTime(room.departAt)}\n` +
-        `우리 팀 ${room.teamSize}명 · 1인당 ${formatMoney(room.fare.perPerson, room.fare.currency)} (팀 ${formatMoney(room.fare.teamPay, room.fare.currency)})\n\n` +
-        `인원이 더 모이면 1인당 금액은 줄어들어요.`,
+        `우리 팀 ${room.teamSize}명 · 팀당 ${formatMoney(room.fare.teamShare, room.fare.currency)} (인당 ${formatMoney(room.fare.perPerson, room.fare.currency)})\n\n` +
+        `팀이 더 모이면 팀당 금액은 줄어들어요.`,
     );
     if (!ok) return;
     setJoiningId(room.id);

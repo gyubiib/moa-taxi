@@ -18,14 +18,14 @@ function room(over: Partial<BrowseRoomDto> & { id: string }): BrowseRoomDto {
     destLng: 126.9425,
     distanceKm: 55,
     departAt: "2026-12-01T05:00:00.000Z", // 서울 14시
-    capacity: 7,
+    capacity: 5,
     occupied: 2,
     status: "RECRUITING",
     hasDriver: false,
     hostName: "방장",
     hostTrust: { rideCount: 10, onTimeCount: 10 },
     memberCount: 1,
-    fare: calculateFare({ config: jeju.fare, distanceKm: 55, totalPeople: 4, teamSize: 2 }),
+    fare: calculateFare({ config: jeju.fare, distanceKm: 55, teams: [2, 2], teamIndex: 1 }),
     isMember: false,
     teamSize: 2,
     ...over,
@@ -60,8 +60,8 @@ describe("filterCustom", () => {
     const rooms = [
       room({ id: "ok" }),
       room({ id: "closed", status: "CLOSED" }),
-      room({ id: "full", occupied: 6 }),
-      room({ id: "mine-full", occupied: 7, isMember: true }),
+      room({ id: "full", occupied: 4 }), // 4 + 우리 팀 2 > 5자리
+      room({ id: "mine-full", occupied: 5, isMember: true }),
     ];
     expect(filterCustom(rooms, DEFAULT_CUSTOM_FILTER, hourSeoul).map((r) => r.id)).toEqual(["ok", "mine-full"]);
   });
@@ -69,7 +69,7 @@ describe("filterCustom", () => {
   it("인원·장소·시간대·요금·방장 필터", () => {
     const rooms = [
       room({ id: "a", occupied: 1 }),
-      room({ id: "b", occupied: 4 }),
+      room({ id: "b", occupied: 3 }), // 3 + 우리 팀 2 = 5자리
       room({ id: "c", destName: "중문 관광단지" }),
       room({ id: "d", departAt: "2026-12-01T22:00:00.000Z" }), // 서울 07시
       room({ id: "e", hostTrust: { rideCount: 10, onTimeCount: 8 } }),

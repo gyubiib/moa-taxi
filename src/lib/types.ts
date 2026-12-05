@@ -1,5 +1,8 @@
 // 클라이언트와 서버가 함께 쓰는 API 응답 타입
+import type { CallState } from "./callRules";
+import type { GenderPref, Luggage } from "./companion";
 import type { FareBreakdown } from "./fare";
+import type { RouteStop } from "./route";
 import type { Trust } from "./trust";
 
 export type RoomStatus = "RECRUITING" | "CLOSED";
@@ -11,6 +14,14 @@ export interface MemberDto {
   teamSize: number;
   confirmed: boolean;
   isHost: boolean;
+  // 1번 파트에서 입력한 팀 정보 (남+여=0 이면 성별 미입력)
+  maleCount: number;
+  femaleCount: number;
+  genderPref: GenderPref;
+  luggageLarge: number;
+  luggageSmall: number;
+  originName: string; // 이 팀의 승차 지점 (따로 없으면 방 출발지)
+  destName: string;   // 이 팀의 하차 지점 (따로 없으면 방 도착지)
 }
 
 export interface DriverDto {
@@ -37,6 +48,8 @@ export interface RoomSummaryDto {
   hostName: string;
   hostTrust: Trust;
   memberCount: number;
+  genderRule: GenderPref; // 방 전체 성별 조건 (탑승자 선호 중 가장 엄격한 것)
+  luggage: Luggage;       // 방 전체 짐 합계
 }
 
 export interface RoomDetailDto extends RoomSummaryDto {
@@ -48,6 +61,10 @@ export interface RoomDetailDto extends RoomSummaryDto {
   hostId: string;
   driver: DriverDto | null;
   members: MemberDto[];
+  /** 모든 팀의 승차 → 하차 지점을 가장 짧은 순서로 정렬한 경유지 (3번 지도) */
+  stops: RouteStop[];
+  /** 출발 20분 전 콜 상태: URGENT(급한 콜 중) | NO_DRIVER(배정 가능한 기사님 없음 → 시간 변경·방 취소 안내) */
+  call: CallState;
   allConfirmed: boolean;
   me: {
     isMember: boolean;

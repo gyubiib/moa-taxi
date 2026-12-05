@@ -31,7 +31,7 @@ export const POST = handle(async (_req: Request, ctx: { params: Promise<{ id: st
       await tx.room.update({ where: { id }, data: { hostId: next.userId } });
       await systemMessage(id, `${user.name}님이 나갔어요. 이제 ${next.user.name}님이 방장이에요.`, tx);
     } else {
-      await systemMessage(id, `${user.name}님(${mine.teamSize}명)이 나갔어요. 1인당 금액이 다시 계산되었어요.`, tx);
+      await systemMessage(id, `${user.name}님(${mine.teamSize}명)이 나갔어요. 팀당 금액이 다시 계산되었어요.`, tx);
     }
     return { deleted: false };
   });

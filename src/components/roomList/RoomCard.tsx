@@ -3,7 +3,7 @@
 import { SeatGauge, StatusBadge, TrustBadge } from "@/components/ui";
 import { formatDateTime, formatTime, relativeDeparture } from "@/lib/client";
 import { estimateArrival, formatDuration, TRAFFIC_LABEL } from "@/lib/eta";
-import { formatMoney } from "@/lib/fare";
+import { formatMoney, formatRate } from "@/lib/fare";
 import type { BrowseRoomDto } from "@/lib/roomList";
 
 const LEVEL_COLOR = {
@@ -101,18 +101,18 @@ export function RoomCard({ room, distances, busy, onJoin, onChat }: Props) {
       <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-3">
         <div>
           <p className="text-[11px] text-slate-500">
-            {room.isMember ? `현재 ${fare.totalPeople}명 기준 1인당` : `${room.teamSize}명 참여 시 1인당`}
+            {room.isMember ? `현재 ${fare.teamCount}팀 기준 팀당` : `${room.teamSize}명 참여 시 팀당`}
           </p>
           <p className="text-lg font-black text-indigo-700">
-            {formatMoney(fare.perPerson, fare.currency)}
-            {room.overseas && <span className="ml-1 text-xs font-semibold text-slate-400">≈ {formatMoney(fare.krw.perPerson, "KRW")}</span>}
+            {formatMoney(fare.teamShare, fare.currency)}
+            {room.overseas && <span className="ml-1 text-xs font-semibold text-slate-400">≈ {formatMoney(fare.krw.teamShare, "KRW")}</span>}
           </p>
         </div>
         <div className="text-right text-[11px] text-slate-500">
           <p>
-            우리 팀 {fare.teamSize}명 <b className="text-slate-800">{formatMoney(fare.teamPay, fare.currency)}</b>
+            우리 팀 {fare.teamSize}명 · 인당 <b className="text-slate-800">{formatMoney(fare.perPerson, fare.currency)}</b>
           </p>
-          {fare.savings > 0 && <p className="font-semibold text-emerald-600">혼자 탈 때보다 {formatMoney(fare.savings, fare.currency)} 절약</p>}
+          {fare.discountRate > 0 && <p className="font-semibold text-emerald-600">혼자 탈 때보다 {formatRate(fare.discountRate)} 할인</p>}
         </div>
       </div>
 

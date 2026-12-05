@@ -2,42 +2,45 @@
 // ───────────────────────────────────────────────
 // 1번 파트: 메인 페이지 (출발지·도착지·출발 시간 입력 + 지도 + 동승 찾기)
 // 출발지·도착지는 지도에서 누르거나 이름으로 검색해 고른다. 지역(요금·통화)은 위치로 자동 판단.
+// 팀 인원(남·여)·선호 합승·짐을 입력하고 "동승 찾기"를 누르면 자동매칭 결과(최대 3개)를 보여준다.
 // ───────────────────────────────────────────────
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AutoMatchSheet } from "@/components/main/AutoMatchSheet";
+import { TeamFields, type TeamValue } from "@/components/main/TeamFields";
 import MapView, { type MapMarker } from "@/components/MapView";
 import { PlaceSearchField, type PickedPlace } from "@/components/PlaceSearchField";
-import { Stepper } from "@/components/Stepper";
 import { StatusBadge, toast, TrustBadge, useTick } from "@/components/ui";
+import { useRoadRoute } from "@/components/useRoadRoute";
 import { logout, useMe } from "@/components/useMe";
-import { api, formatDateTime, relativeDeparture, toDateInput, toTimeInput } from "@/lib/client";
-import { calculateFare, estimateRoadKm, formatMoney } from "@/lib/fare";
+import { api, errorMessage, formatDateTime, relativeDeparture, toDateInput, toTimeInput } from "@/lib/client";
+import { calculateFare, estimateRoadKm, formatMoney, formatRate } from "@/lib/fare";
 import { DEFAULT_MAP_VIEW, resolveRegion, resolveTripRegion, SERVICE_CONFIG } from "@/lib/regions";
+import type { RecommendedRoomDto } from "@/lib/recommend";
+import { loadTripForm, saveTripForm, type TripForm } from "@/lib/tripProfile";
 import type { RoomSummaryDto } from "@/lib/types";
 
-const FORM_KEY = "moa:search-form:v2";
 const MAP_PICK_NAME = "지도에서 선택한 위치";
 
 type Field = "origin" | "dest";
 
-interface FormState {
-  origin: PickedPlace | null;
-  dest: PickedPlace | null;
-  date: string;
-  time: string;
-  teamSize: number;
-}
+type FormState = TripForm;
 
 function defaultForm(): FormState {
   const d = new Date(Date.now() + 60 * 60 * 1000);
   d.setMinutes(Math.ceil(d.getMinutes() / 10) * 10, 0, 0);
-  return { origin: null, dest: null, date: toDateInput(d), time: toTimeInput(d), teamSize: 1 };
-}
-
-function isPlace(v: unknown): v is PickedPlace {
-  const p = v as PickedPlace;
-  return !!p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+  return {
+    origin: null,
+    dest: null,
+    date: toDateInput(d),
+    time: toTimeInput(d),
+    maleCount: 0,
+    femaleCount: 0,
+    genderPref: "ANY",
+    luggageLarge: 0,
+    luggageSmall: 0,
+  };
 }
 
 export default function MainPage() {
@@ -51,39 +54,37 @@ export default function MainPage() {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState("");
   const [myRooms, setMyRooms] = useState<RoomSummaryDto[] | null>(null);
+  // 자동매칭 결과 시트: null = 닫힘
+  const [matchOpen, setMatchOpen] = useState(false);
+  const [matches, setMatches] = useState<RecommendedRoomDto[] | null>(null);
+  const [matchError, setMatchError] = useState("");
+  const [matchBusy, setMatchBusy] = useState(false);
   const formRef = useRef(form);
+  // 복원한 직후 한 번은 저장하지 않는다 (기본값으로 저장된 값을 덮어쓰지 않도록)
+  const skipSave = useRef(false);
   useEffect(() => {
     formRef.current = form;
   }, [form]);
 
   // 이전에 입력하던 값 복원
   useEffect(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(FORM_KEY) ?? "null") as Partial<FormState> | null;
-      if (saved) {
-        const restored: Partial<FormState> = {};
-        if (isPlace(saved.origin)) restored.origin = saved.origin;
-        if (isPlace(saved.dest)) restored.dest = saved.dest;
-        if (typeof saved.date === "string" && saved.date) restored.date = saved.date;
-        if (typeof saved.time === "string" && saved.time) restored.time = saved.time;
-        if (Number.isInteger(saved.teamSize)) restored.teamSize = Math.min(Math.max(saved.teamSize!, 1), SERVICE_CONFIG.vehicleCapacity);
-        // 서버 렌더링 결과와 어긋나지 않도록 마운트 후에 복원한다
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setForm((f) => ({ ...f, ...restored }));
-        setVersions((v) => ({ origin: v.origin + 1, dest: v.dest + 1 }));
-        if (restored.origin && !restored.dest) setActive("dest");
-      }
-    } catch {
-      /* 저장소를 못 쓰면 기본값 사용 */
+    const restored = loadTripForm();
+    if (restored) {
+      skipSave.current = true;
+      // 서버 렌더링 결과와 어긋나지 않도록 마운트 후에 복원한다
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm((f) => ({ ...f, ...restored }));
+      setVersions((v) => ({ origin: v.origin + 1, dest: v.dest + 1 }));
+      if (restored.origin && !restored.dest) setActive("dest");
     }
   }, []);
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(FORM_KEY, JSON.stringify(form));
-    } catch {
-      /* 무시 */
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
     }
+    saveTripForm(form);
   }, [form]);
 
   useEffect(() => {
@@ -162,16 +163,20 @@ export default function MainPage() {
   const originRegion = form.origin ? resolveRegion(form.origin.lat, form.origin.lng) : null;
   const region = trip?.ok ? trip.region : originRegion;
   const distanceKm = form.origin && form.dest ? estimateRoadKm(form.origin.lat, form.origin.lng, form.dest.lat, form.dest.lng) : null;
+  const teamSize = form.maleCount + form.femaleCount;
+  const routePoints = useMemo(
+    () => (form.origin && form.dest ? [form.origin, form.dest] : null),
+    [form.origin, form.dest],
+  );
+  const road = useRoadRoute(routePoints);
 
   const estimate = useMemo(() => {
     if (!trip?.ok || distanceKm === null || distanceKm < 0.5) return null;
-    return calculateFare({
-      config: trip.region.fare,
-      distanceKm,
-      totalPeople: SERVICE_CONFIG.vehicleCapacity,
-      teamSize: form.teamSize,
-    });
-  }, [trip, distanceKm, form.teamSize]);
+    // 아직 방에 들어가기 전이라 "우리 팀 + 1명 팀 하나"가 함께 탈 때(가장 적게 모였을 때) 기준으로 보여준다
+    const mine = Math.max(1, teamSize);
+    const teams = mine < SERVICE_CONFIG.vehicleCapacity ? [mine, 1] : [mine];
+    return calculateFare({ config: trip.region.fare, distanceKm, teams, teamIndex: 0 });
+  }, [trip, distanceKm, teamSize]);
 
   const markers = useMemo<MapMarker[]>(() => {
     const list: MapMarker[] = [];
@@ -187,6 +192,7 @@ export default function MainPage() {
     if (!form.dest) return "도착지를 검색하거나 지도에서 선택해 주세요.";
     if (trip && !trip.ok) return trip.error;
     if (distanceKm !== null && distanceKm < 0.5) return "출발지와 도착지가 너무 가까워요.";
+    if (teamSize < 1) return "우리 팀 남·여 인원을 입력해 주세요.";
     if (!form.date || !form.time) return "출발 날짜와 시간을 선택해 주세요.";
     const departAt = new Date(`${form.date}T${form.time}`);
     if (Number.isNaN(departAt.getTime())) return "출발 시간이 올바르지 않아요.";
@@ -195,25 +201,106 @@ export default function MainPage() {
     return null;
   }
 
+  /** 2번 방 목록과 자동매칭 API에 같이 쓰는 여정 쿼리 */
+  function tripQuery() {
+    if (!trip?.ok || !form.origin || !form.dest) return null;
+    return new URLSearchParams({
+      region: trip.region.id,
+      oName: form.origin.name,
+      oLat: String(form.origin.lat),
+      oLng: String(form.origin.lng),
+      dName: form.dest.name,
+      dLat: String(form.dest.lat),
+      dLng: String(form.dest.lng),
+      time: new Date(`${form.date}T${form.time}`).toISOString(),
+      size: String(teamSize),
+    });
+  }
+
+  /** 방 참여·만들기 요청에 같이 보내는 팀 정보 */
+  function teamBody() {
+    return {
+      teamSize,
+      maleCount: form.maleCount,
+      femaleCount: form.femaleCount,
+      genderPref: form.genderPref,
+      luggageLarge: form.luggageLarge,
+      luggageSmall: form.luggageSmall,
+    };
+  }
+
+  async function loadMatches() {
+    const q = tripQuery();
+    if (!q) return;
+    q.set("male", String(form.maleCount));
+    q.set("female", String(form.femaleCount));
+    q.set("pref", form.genderPref);
+    setMatches(null);
+    setMatchError("");
+    try {
+      const { rooms } = await api<{ rooms: RecommendedRoomDto[] }>(`/api/rooms/recommend?${q.toString()}`);
+      setMatches(rooms);
+    } catch (e) {
+      setMatchError(errorMessage(e));
+    }
+  }
+
+  /** 동승 찾기 = 자동매칭 (기본). 마음에 안 들면 시트에서 "직접 방 검색하기" */
   function findRide() {
     const v = validate();
     if (v || !trip?.ok) {
       setError(v ?? "출발지와 도착지를 확인해 주세요.");
       return;
     }
-    const departAt = new Date(`${form.date}T${form.time}`);
-    const q = new URLSearchParams({
-      region: trip.region.id,
-      oName: form.origin!.name,
-      oLat: String(form.origin!.lat),
-      oLng: String(form.origin!.lng),
-      dName: form.dest!.name,
-      dLat: String(form.dest!.lat),
-      dLng: String(form.dest!.lng),
-      time: departAt.toISOString(),
-      size: String(form.teamSize),
-    });
-    router.push(`/rooms?${q.toString()}`);
+    setMatchOpen(true);
+    loadMatches();
+  }
+
+  function browseRooms() {
+    const q = tripQuery();
+    if (q) router.push(`/rooms?${q.toString()}`);
+  }
+
+  async function joinMatched(room: RecommendedRoomDto) {
+    if (matchBusy) return;
+    setMatchBusy(true);
+    try {
+      await api(`/api/rooms/${room.id}/join`, {
+        method: "POST",
+        body: JSON.stringify({ ...teamBody(), myOrigin: form.origin, myDest: form.dest }),
+      });
+      toast("방에 참여했어요! 채팅으로 탑승 장소를 정해 보세요.");
+      router.push(`/rooms/${room.id}`);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+      setMatchBusy(false);
+      loadMatches(); // 그사이 자리가 찼을 수 있으니 다시 찾는다
+    }
+  }
+
+  async function createRoom() {
+    if (matchBusy || !form.origin || !form.dest) return;
+    setMatchBusy(true);
+    try {
+      const { id } = await api<{ id: string }>("/api/rooms", {
+        method: "POST",
+        body: JSON.stringify({
+          originName: form.origin.name,
+          originLat: form.origin.lat,
+          originLng: form.origin.lng,
+          destName: form.dest.name,
+          destLat: form.dest.lat,
+          destLng: form.dest.lng,
+          departAt: new Date(`${form.date}T${form.time}`).toISOString(),
+          ...teamBody(),
+        }),
+      });
+      toast("방을 만들었어요! 동승자를 기다려 보세요.");
+      router.push(`/rooms/${id}`);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+      setMatchBusy(false);
+    }
   }
 
   const isDriver = me?.role === "DRIVER";
@@ -275,10 +362,20 @@ export default function MainPage() {
               center={DEFAULT_MAP_VIEW.center}
               zoom={DEFAULT_MAP_VIEW.zoom}
               markers={markers}
-              route={form.origin && form.dest ? [[form.origin.lat, form.origin.lng], [form.dest.lat, form.dest.lng]] : null}
+              route={road.line}
+              routeDashed={!road.road}
               fitKey={fitKey}
               onMapClick={onMapClick}
             />
+            {routePoints && (
+              <p className="bg-white px-3 py-1.5 text-[11px] text-slate-500">
+                {road.road
+                  ? `🛣️ 최단 도로 경로 약 ${road.km}km · 약 ${road.min}분 (교통 상황 미반영)`
+                  : road.loading
+                    ? "🛣️ 도로 경로를 불러오는 중…"
+                    : "도로 경로를 불러오지 못해 직선으로 표시했어요."}
+              </p>
+            )}
           </section>
 
           {/* 입력 폼 */}
@@ -338,13 +435,7 @@ export default function MainPage() {
               </label>
             </div>
 
-            <div className="mt-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-slate-500">우리 팀 인원</p>
-                <p className="text-[11px] text-slate-400">본인 포함 · 벤티 최대 {SERVICE_CONFIG.vehicleCapacity}명</p>
-              </div>
-              <Stepper value={form.teamSize} min={1} max={SERVICE_CONFIG.vehicleCapacity} onChange={(n) => update({ teamSize: n })} />
-            </div>
+            <TeamFields value={form} onChange={(patch: Partial<TeamValue>) => update(patch)} />
           </section>
 
           {/* 예상 요금 */}
@@ -360,18 +451,21 @@ export default function MainPage() {
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] text-indigo-700">
-                    {SERVICE_CONFIG.vehicleCapacity}명이 모이면 우리 팀({form.teamSize}명)
+                    {estimate.teamCount > 1 ? "1명 팀 하나와 함께 타면 · 우리 팀" : "우리 팀만 타면"}
                   </p>
                   <p className="text-xl font-extrabold text-indigo-700">{formatMoney(estimate.teamPay, estimate.currency)}</p>
                   {trip.region.overseas && <p className="text-[11px] text-slate-500">≈ {formatMoney(estimate.krw.teamPay, "KRW")}</p>}
                 </div>
               </div>
-              {estimate.savings > 0 && (
-                <p className="mt-2 text-xs font-semibold text-emerald-700">
-                  최대 {formatMoney(estimate.savings, estimate.currency)}
-                  {trip.region.overseas && ` (≈ ${formatMoney(estimate.krw.savings, "KRW")})`} 절약할 수 있어요
-                </p>
-              )}
+              <div className="mt-2 flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-xs">
+                <span className="text-slate-600">
+                  우리 팀 {estimate.teamSize}명 · 인당 <b className="text-slate-800">{formatMoney(estimate.perPerson, estimate.currency)}</b>
+                </span>
+                {estimate.discountRate > 0 && <span className="font-bold text-emerald-700">{formatRate(estimate.discountRate)} 할인</span>}
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500">
+                팀이 더 모일수록 팀당 금액이 줄어요. 팀 인원과 상관없이 모든 팀이 같은 금액을 내요.
+              </p>
             </section>
           )}
 
@@ -414,7 +508,7 @@ export default function MainPage() {
 
       {/* 하단 고정 버튼 */}
       {!isDriver && (
-        <div className="fixed inset-x-0 bottom-0 z-[1000] mx-auto max-w-[430px] bg-gradient-to-t from-slate-50 via-slate-50 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
+        <div className="fixed inset-x-0 bottom-0 z-[1060] mx-auto max-w-[430px] bg-gradient-to-t from-slate-50 via-slate-50 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
           <button
             onClick={findRide}
             className="w-full rounded-2xl bg-indigo-600 py-4 text-base font-extrabold text-white shadow-lg shadow-indigo-300 transition active:scale-[0.99]"
@@ -422,6 +516,19 @@ export default function MainPage() {
             🔍 동승 찾기
           </button>
         </div>
+      )}
+
+      {matchOpen && (
+        <AutoMatchSheet
+          rooms={matches}
+          error={matchError}
+          busy={matchBusy}
+          onJoin={joinMatched}
+          onCreate={createRoom}
+          onBrowse={browseRooms}
+          onRetry={loadMatches}
+          onClose={() => !matchBusy && setMatchOpen(false)}
+        />
       )}
     </main>
   );

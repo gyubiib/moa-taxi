@@ -2,8 +2,11 @@
 import { useMemo } from "react";
 import MapView, { type MapMarker } from "@/components/MapView";
 import { SeatGauge, StatusBadge, TrustBadge } from "@/components/ui";
+import { useRoadRoute } from "@/components/useRoadRoute";
 import { formatDateTime, relativeDeparture } from "@/lib/client";
-import { formatMoney } from "@/lib/fare";
+import { GENDER_PREFS, genderKnown, luggageText } from "@/lib/companion";
+import { formatMoney, formatRate } from "@/lib/fare";
+import { hasWaypoints, straightKm } from "@/lib/route";
 import type { RoomDetailDto } from "@/lib/types";
 import { FarePanel } from "./FarePanel";
 
@@ -19,13 +22,28 @@ interface Props {
 /** 방 정보: 항상 보이는 요약 + 펼치면 지도·참여자·기사님·요금 */
 export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing }: Props) {
   const left = room.capacity - room.occupied;
+  // 팀마다 승하차 지점이 다르면 번호 붙은 경유지로, 같으면 출발·도착 두 지점으로 표시
+  const stopsKey = room.stops.map((s) => `${s.kind}:${s.lat},${s.lng}:${s.teams.join("/")}`).join("|");
+  const waypoints = hasWaypoints(room.stops);
   const markers = useMemo<MapMarker[]>(
-    () => [
-      { lat: room.originLat, lng: room.originLng, kind: "origin", label: room.originName },
-      { lat: room.destLat, lng: room.destLng, kind: "dest", label: room.destName },
-    ],
-    [room.originLat, room.originLng, room.destLat, room.destLng, room.originName, room.destName],
+    () =>
+      room.stops.map((s) => ({
+        lat: s.lat,
+        lng: s.lng,
+        kind: waypoints ? (s.kind === "pickup" ? "pickup" : "dropoff") : s.kind === "pickup" ? "origin" : "dest",
+        text: waypoints ? `${s.order} ${s.kind === "pickup" ? "승차" : "하차"}` : undefined,
+        label: `${s.order}. ${s.kind === "pickup" ? "승차" : "하차"}: ${s.name} (${s.teams.join(", ")})`,
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stopsKey],
   );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const points = useMemo(() => room.stops.map((s) => ({ lat: s.lat, lng: s.lng })), [stopsKey]);
+  const road = useRoadRoute(points.length >= 2 ? points : null);
+  const rule = GENDER_PREFS.find((g) => g.id === room.genderRule)!;
+  const male = room.members.reduce((n, m) => n + m.maleCount, 0);
+  const female = room.members.reduce((n, m) => n + m.femaleCount, 0);
+  const unknown = room.members.filter((m) => !genderKnown(m)).reduce((n, m) => n + m.teamSize, 0);
   const showCloseCta = room.me.isHost && room.status === "RECRUITING" && room.allConfirmed;
 
   return (
@@ -39,6 +57,11 @@ export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing
           ) : (
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500">기사님 배정 대기</span>
           )}
+          {room.genderRule !== "ANY" && (
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-700">
+              {rule.icon} {rule.label}
+            </span>
+          )}
           <span className="ml-auto text-[11px] font-semibold text-amber-600">{relativeDeparture(room.departAt)}</span>
         </div>
         <p className="mt-1.5 text-xs font-semibold text-slate-500">
@@ -47,6 +70,11 @@ export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing
         <p className="mt-0.5 text-[15px] font-extrabold leading-snug">
           <span className="text-blue-600">{room.originName}</span> <span className="text-slate-400">→</span>{" "}
           <span className="text-rose-600">{room.destName}</span>
+          {waypoints && <span className="ml-1 align-middle text-[11px] font-bold text-slate-400">경유 {room.stops.length - 2}곳</span>}
+        </p>
+        <p className="mt-0.5 text-[11px] text-slate-500">
+          👥 남 {male} · 여 {female}
+          {unknown > 0 && ` · 미입력 ${unknown}`} · 🧳 {luggageText(room.luggage)}
         </p>
         <div className="mt-2">
           <SeatGauge occupied={room.occupied} capacity={room.capacity} />
@@ -56,7 +84,8 @@ export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing
               {room.status === "RECRUITING" && ` · 남은 자리 ${left}`}
             </span>
             <span className={`rounded-md px-1.5 py-0.5 font-bold text-indigo-700 ${fareFlash ? "flash" : ""}`}>
-              1인당 {formatMoney(room.fare.perPerson, room.fare.currency)}
+              팀당 {formatMoney(room.fare.teamShare, room.fare.currency)}
+              {room.fare.discountRate > 0 && ` · ${formatRate(room.fare.discountRate)} 할인`}
             </span>
           </div>
         </div>
@@ -77,16 +106,46 @@ export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing
         <div className="max-h-[52dvh] space-y-3 overflow-y-auto bg-slate-50 px-4 py-3">
           <div className="overflow-hidden rounded-xl ring-1 ring-slate-200">
             <MapView
-              className="h-40"
+              className="h-44"
               center={[room.originLat, room.originLng]}
               markers={markers}
-              route={[
-                [room.originLat, room.originLng],
-                [room.destLat, room.destLng],
-              ]}
-              fitKey={room.id}
+              route={road.line}
+              routeDashed={!road.road}
+              fitKey={`${room.id}|${stopsKey}`}
             />
-            <p className="bg-white px-3 py-1.5 text-[11px] text-slate-500">예상 거리 약 {room.distanceKm}km</p>
+            <div className="bg-white px-3 py-1.5 text-[11px] text-slate-500">
+              {road.road ? (
+                <p>
+                  🛣️ {waypoints ? `경유지 ${room.stops.length - 2}곳을 거치는 ` : ""}최단 도로 경로 약 {road.km}km · 약 {road.min}분
+                  <span className="text-slate-400"> (교통 상황 미반영)</span>
+                </p>
+              ) : road.loading ? (
+                <p>🛣️ 도로 경로를 불러오는 중…</p>
+              ) : (
+                <p>도로 경로를 불러오지 못해 직선으로 표시했어요 · 직선 약 {straightKm(points)}km</p>
+              )}
+              <p className="text-slate-400">요금은 방 출발지 → 도착지 예상 거리 약 {room.distanceKm}km 기준이에요.</p>
+            </div>
+            {waypoints && (
+              <ol className="space-y-1 border-t border-slate-100 bg-white px-3 py-2">
+                {room.stops.map((s) => (
+                  <li key={`${s.kind}-${s.order}`} className="flex items-start gap-2 text-xs">
+                    <span
+                      className={`mt-px flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
+                        s.kind === "pickup" ? "bg-blue-600" : "bg-rose-600"
+                      }`}
+                    >
+                      {s.order}
+                    </span>
+                    <span className="min-w-0">
+                      <b className={s.kind === "pickup" ? "text-blue-700" : "text-rose-700"}>{s.kind === "pickup" ? "승차" : "하차"}</b>{" "}
+                      <span className="font-semibold">{s.name}</span>
+                      <span className="text-slate-400"> · {s.teams.join(", ")}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
 
           {/* 기사님 */}
@@ -114,17 +173,31 @@ export function RoomInfo({ room, expanded, onToggle, fareFlash, onClose, closing
               👥 참여자 {room.occupied}명 ({room.members.length}팀)
             </p>
             <ul className="flex flex-col divide-y divide-slate-100">
-              {room.members.map((m) => (
-                <li key={m.userId} className="flex items-center gap-2 py-1.5 text-sm">
-                  <span className="font-semibold">{m.name}</span>
-                  {m.isHost && <span className="rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">방장</span>}
-                  <TrustBadge trust={m.trust} showRides />
-                  <span className="ml-auto text-xs text-slate-500">{m.teamSize}명</span>
-                  <span className={`w-14 text-right text-[11px] font-bold ${m.confirmed ? "text-emerald-600" : "text-slate-400"}`}>
-                    {m.confirmed ? "✅ 확정" : "대기 중"}
-                  </span>
-                </li>
-              ))}
+              {room.members.map((m) => {
+                const pref = GENDER_PREFS.find((g) => g.id === m.genderPref)!;
+                const ownPoints = [m.originName !== room.originName && `승차 ${m.originName}`, m.destName !== room.destName && `하차 ${m.destName}`].filter(
+                  Boolean,
+                );
+                return (
+                  <li key={m.userId} className="py-1.5">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="font-semibold">{m.name}</span>
+                      {m.isHost && <span className="rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">방장</span>}
+                      <TrustBadge trust={m.trust} showRides />
+                      <span className="ml-auto text-xs text-slate-500">{m.teamSize}명</span>
+                      <span className={`w-14 text-right text-[11px] font-bold ${m.confirmed ? "text-emerald-600" : "text-slate-400"}`}>
+                        {m.confirmed ? "✅ 확정" : "대기 중"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-slate-500">
+                      <span>{genderKnown(m) ? [m.maleCount && `남${m.maleCount}`, m.femaleCount && `여${m.femaleCount}`].filter(Boolean).join(" ") : "성별 미입력"}</span>
+                      {m.genderPref !== "ANY" && <span className="font-semibold text-violet-600">{pref.label} 선호</span>}
+                      <span>🧳 {luggageText(m)}</span>
+                      {ownPoints.length > 0 && <span className="text-slate-400">📍 {ownPoints.join(" · ")}</span>}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
