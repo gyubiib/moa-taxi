@@ -1,4 +1,5 @@
 // 2번 파트(방 목록): 응답 타입과 전체 / 가까운 / 맞춤 필터 (순수 함수, 단위 테스트: roomList.test.ts)
+import type { GenderPref } from "./companion";
 import { haversineKm } from "./fare";
 import type { RoomDetailDto } from "./types";
 
@@ -25,10 +26,16 @@ export type BrowseRoomDto = Pick<
   | "hostTrust"
   | "memberCount"
   | "fare"
+  | "genderRule"
+  | "luggage"
+  | "description"
+  | "stops"
 > & {
   isMember: boolean;
   /** 참여 중이면 내 팀 인원, 아니면 참여할 때 쓸 팀 인원 */
   teamSize: number;
+  /** 우리 팀이 이 방에 탈 수 없는 이유 (선호 합승 조건 등). 탈 수 있으면 null */
+  joinBlock: string | null;
 };
 
 export interface MyTrip {
@@ -141,4 +148,20 @@ export function filterCustom<T extends BrowseRoomDto>(
     }
     return true;
   });
+}
+
+/* ---------- 선호 합승 (방 전체 성별 조건) ---------- */
+
+export type RuleFilter = "ALL" | GenderPref;
+
+export const RULE_FILTERS: { id: RuleFilter; label: string }[] = [
+  { id: "ALL", label: "전체" },
+  { id: "ANY", label: "남녀 같이" },
+  { id: "MALE_ONLY", label: "남자만" },
+  { id: "FEMALE_ONLY", label: "여자만" },
+];
+
+/** 방의 성별 조건(genderRule)이 고른 선호와 맞는지 */
+export function matchesRule(rule: GenderPref, filter: RuleFilter): boolean {
+  return filter === "ALL" || rule === filter;
 }

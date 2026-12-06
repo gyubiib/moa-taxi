@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateFare } from "./fare";
 import { getRegion } from "./regions";
-import { activeFilterCount, DEFAULT_CUSTOM_FILTER, filterCustom, filterNear, type BrowseRoomDto } from "./roomList";
+import { activeFilterCount, DEFAULT_CUSTOM_FILTER, filterCustom, filterNear, matchesRule, type BrowseRoomDto } from "./roomList";
 
 const jeju = getRegion("jeju")!;
 
@@ -26,8 +26,13 @@ function room(over: Partial<BrowseRoomDto> & { id: string }): BrowseRoomDto {
     hostTrust: { rideCount: 10, onTimeCount: 10 },
     memberCount: 1,
     fare: calculateFare({ config: jeju.fare, distanceKm: 55, teams: [2, 2], teamIndex: 1 }),
+    genderRule: "ANY",
+    luggage: { luggageLarge: 0, luggageSmall: 0 },
+    description: null,
+    stops: [],
     isMember: false,
     teamSize: 2,
+    joinBlock: null,
     ...over,
   };
 }
@@ -90,5 +95,14 @@ describe("filterCustom", () => {
   it("바꾼 필터 개수", () => {
     expect(activeFilterCount(DEFAULT_CUSTOM_FILTER)).toBe(0);
     expect(activeFilterCount({ ...DEFAULT_CUSTOM_FILTER, originKeyword: "공항", maxOccupied: 3 })).toBe(2);
+  });
+});
+
+describe("matchesRule (선호 합승 필터)", () => {
+  it("전체는 모두, 나머지는 같은 조건만", () => {
+    const rooms = [room({ id: "any" }), room({ id: "m", genderRule: "MALE_ONLY" }), room({ id: "f", genderRule: "FEMALE_ONLY" })];
+    expect(rooms.filter((r) => matchesRule(r.genderRule, "ALL")).map((r) => r.id)).toEqual(["any", "m", "f"]);
+    expect(rooms.filter((r) => matchesRule(r.genderRule, "FEMALE_ONLY")).map((r) => r.id)).toEqual(["f"]);
+    expect(rooms.filter((r) => matchesRule(r.genderRule, "ANY")).map((r) => r.id)).toEqual(["any"]);
   });
 });

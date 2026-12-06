@@ -47,6 +47,7 @@ export function toSummary(room: RoomWithRelations): RoomSummaryDto {
     memberCount: room.members.length,
     genderRule: roomGenderRule(room.members.map((m) => ({ genderPref: prefOf(m) }))),
     luggage: sumLuggage(room.members),
+    description: room.description,
   };
 }
 

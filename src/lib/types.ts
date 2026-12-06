@@ -49,6 +49,7 @@ export interface RoomSummaryDto {
   hostTrust: Trust;
   memberCount: number;
   genderRule: GenderPref; // 방 전체 성별 조건 (탑승자 선호 중 가장 엄격한 것)
+  description: string | null; // 방 소개 (방장이 작성)
   luggage: Luggage;       // 방 전체 짐 합계
 }
 

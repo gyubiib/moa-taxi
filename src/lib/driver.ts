@@ -1,7 +1,9 @@
 // 4번 파트(기사님): 클라이언트·서버 공용 규칙과 타입 (순수 함수, 단위 테스트: driver.test.ts)
+import type { GenderPref, Luggage } from "./companion";
 import type { AreaRef } from "./driverAreas";
 import type { FareBreakdown } from "./fare";
 import type { Trust } from "./trust";
+import type { RouteStop } from "./route";
 import type { RoomStatus } from "./types";
 
 /** 출발 몇 분 전부터 배정 취소를 막을지 */
@@ -105,6 +107,13 @@ export interface DriverRoomMemberDto {
   teamSize: number;
   confirmed: boolean;
   isHost: boolean;
+  maleCount: number;     // 남+여=0 이면 성별 미입력
+  femaleCount: number;
+  genderPref: GenderPref;
+  luggageLarge: number;
+  luggageSmall: number;
+  originName: string;    // 이 팀의 승차 지점
+  destName: string;      // 이 팀의 하차 지점
 }
 
 export type Assignment = "open" | "mine";
@@ -135,4 +144,10 @@ export interface DriverRoomDto {
   fare: FareBreakdown;       // 현재 팀 구성 기준 (기사님 수입 = 총 결제액)
   /** 출발 20분 전 급한 콜이고, 이 기사님이 받을 수 있는 방 (운행 지역·좌석·다른 운행과 안 겹침) — src/lib/driverCall.ts */
   urgent: boolean;
+  description: string | null; // 방 소개
+  genderRule: GenderPref;     // 방 전체 성별 조건
+  luggage: Luggage;           // 짐 합계
+  stops: RouteStop[];         // 경유지 포함 승하차 순서 (src/lib/route.ts)
+  /** 내가 맡은 다른 운행과 시간이 겹치면 사유 (겹치는 콜은 수락할 수 없다). 내 운행·안 겹치면 null */
+  conflict: string | null;
 }

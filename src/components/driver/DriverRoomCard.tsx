@@ -1,5 +1,8 @@
 "use client";
-// 4번 파트: 기사님용 방 카드 — 출발지·도착지, 예상 시간, 받을 수 있는 요금(일반 운행 대비), 참여자 약속 지킴률, 참여·확정·취소·완료
+// 4번 파트: 기사님용 방 카드 — 출발지·도착지, 방 소개, 성별 조건·짐, 경유지 경로, 예상 시간, 받을 수 있는 요금(일반 운행 대비),
+//   참여자(팀별 승하차 지점·성별·짐·약속 지킴률), 참여·확정·취소·완료. 내 다른 운행과 시간이 겹치면 참여할 수 없다(room.conflict).
+import { useState } from "react";
+import { StopsMap } from "@/components/StopsMap";
 import { SeatGauge, StatusBadge, TrustBadge } from "@/components/ui";
 import { formatDateTime, formatTime, relativeDeparture } from "@/lib/client";
 import {
@@ -11,10 +14,12 @@ import {
   passengerSeats,
   type DriverRoomDto,
 } from "@/lib/driver";
+import { GENDER_PREFS, luggageText } from "@/lib/companion";
 import { findDistrict, findCity } from "@/lib/driverAreas";
 import { estimateArrival, formatDuration, TRAFFIC_LABEL } from "@/lib/eta";
 import { formatMoney, toKrw } from "@/lib/fare";
 import { getRegion } from "@/lib/regions";
+import { hasWaypoints } from "@/lib/route";
 
 function areaName(area: DriverRoomDto["area"]) {
   if (!area) return null;
@@ -35,6 +40,9 @@ interface Props {
 }
 
 export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConfirm, onCancel, onComplete }: Props) {
+  const [showRoute, setShowRoute] = useState(false);
+  const rule = GENDER_PREFS.find((g) => g.id === room.genderRule) ?? GENDER_PREFS[0];
+  const waypoints = hasWaypoints(room.stops);
   const depart = new Date(room.departAt);
   const eta = estimateArrival(depart, room.distanceKm, room.regionId);
   const earn = driverEarnings(room.fare, eta.durationMin);
@@ -96,6 +104,26 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
           </div>
         </div>
       </div>
+
+      {/* 방 소개 · 성별 조건 · 짐 · 경유 */}
+      {room.description && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">💬 {room.description}</p>}
+      <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+        <span className={`rounded-full px-2 py-0.5 font-semibold ${room.genderRule === "ANY" ? "bg-slate-100 text-slate-600" : "bg-violet-100 text-violet-700"}`}>
+          {rule.icon} {rule.label}
+        </span>
+        <span className={`rounded-full px-2 py-0.5 ${room.luggage.luggageLarge > 0 ? "bg-orange-100 font-semibold text-orange-700" : "bg-slate-100 text-slate-600"}`}>
+          🧳 {luggageText(room.luggage)}
+        </span>
+        {waypoints && <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-700">🗺 경유 {room.stops.length - 2}곳</span>}
+      </div>
+      <button type="button" onClick={() => setShowRoute((v) => !v)} className="mt-2 text-[11px] font-semibold text-indigo-600">
+        {showRoute ? "경로 접기 ▲" : `🗺 운행 경로 보기${waypoints ? ` (승하차 ${room.stops.length}곳)` : ""} ▼`}
+      </button>
+      {showRoute && (
+        <div className="mt-2">
+          <StopsMap stops={room.stops} />
+        </div>
+      )}
 
       {/* 예상 시간 */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs">
@@ -172,7 +200,16 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
               <span className="min-w-0 flex-1 truncate font-semibold">
                 {m.name}
                 {m.isHost && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">방장</span>}
-                <span className="ml-1 font-normal text-slate-400">{m.teamSize}명</span>
+                <span className="ml-1 font-normal text-slate-400">
+                  {m.teamSize}명
+                  {m.maleCount + m.femaleCount > 0 && ` (${[m.maleCount && `남${m.maleCount}`, m.femaleCount && `여${m.femaleCount}`].filter(Boolean).join(" ")})`}
+                  {m.luggageLarge + m.luggageSmall > 0 && ` · 🧳${luggageText(m)}`}
+                </span>
+                {((m.originName && m.originName !== room.originName) || (m.destName && m.destName !== room.destName)) && (
+                  <span className="block truncate text-[10px] font-normal text-sky-700">
+                    📍 {m.originName ?? room.originName} → {m.destName ?? room.destName}
+                  </span>
+                )}
               </span>
               <TrustBadge trust={m.trust} showRides />
               <span className={`w-11 shrink-0 text-right text-[11px] font-semibold ${m.confirmed ? "text-emerald-600" : "text-slate-400"}`}>{m.confirmed ? "✅ 확정" : "대기"}</span>
@@ -183,13 +220,16 @@ export function DriverRoomCard({ room, seatCount, busy, onAccept, onChat, onConf
 
       {/* 버튼 */}
       {room.assignment === "open" ? (
-        <button
-          onClick={onAccept}
-          disabled={busy || tooMany}
-          className="mt-3 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white active:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-500"
-        >
-          {busy ? "처리하는 중…" : tooMany ? "좌석이 부족해요" : "🚐 참여하기"}
-        </button>
+        <>
+          {room.conflict && <p className="mt-3 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600">⏰ {room.conflict}</p>}
+          <button
+            onClick={onAccept}
+            disabled={busy || tooMany || !!room.conflict}
+            className="mt-3 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white active:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-500"
+          >
+            {busy ? "처리하는 중…" : tooMany ? "좌석이 부족해요" : room.conflict ? "운행 시간이 겹쳐요" : "🚐 참여하기"}
+          </button>
+        </>
       ) : done ? (
         <button onClick={onChat} className="mt-3 w-full rounded-xl bg-white py-2.5 text-sm font-bold text-indigo-700 ring-1 ring-indigo-300">
           💬 채팅방 보기

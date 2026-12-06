@@ -7,7 +7,7 @@ import { handle, json } from "@/lib/api";
 import { db } from "@/lib/db";
 import type { DriverRoomDto } from "@/lib/driver";
 import { canDriverTake, loadCallDrivers, syncDriverCalls } from "@/lib/driverCall";
-import { driverRoomInclude, requireDriver, toDriverRoom } from "@/lib/driverServer";
+import { driverRoomInclude, myActiveRides, requireDriver, toDriverRoom } from "@/lib/driverServer";
 
 export const GET = handle(async () => {
   const user = await requireDriver();
@@ -25,9 +25,10 @@ export const GET = handle(async () => {
   });
   // 급한 콜: 기사님이 아직 없고 콜이 열린 방 중 내가 받을 수 있는 방
   const me = (await loadCallDrivers()).find((d) => d.id === user.id);
+  const mine = await myActiveRides(user.id); // 내 운행과 시간이 겹치는 콜은 conflict 로 표시 → 수락 불가
   const rooms = rows
     .map((r) => {
-      const dto = toDriverRoom(r, user.id);
+      const dto = toDriverRoom(r, user.id, mine);
       if (dto && !r.driverId && r.urgentCallAt && me) dto.urgent = canDriverTake(me, r);
       return dto;
     })

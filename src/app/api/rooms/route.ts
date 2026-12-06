@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { estimateRoadKm } from "@/lib/fare";
 import { isMatch } from "@/lib/match";
 import { resolveTripRegion, SERVICE_CONFIG } from "@/lib/regions";
+import { checkMessage } from "@/lib/moderation";
 import { occupiedOf, systemMessage, toSummary } from "@/lib/rooms";
 import { memberData, parseTeam, teamText, type TeamBody } from "@/lib/teamInput";
 
@@ -56,6 +57,8 @@ export const GET = handle(async (req: Request) => {
   return json({ rooms: result });
 });
 
+const DESCRIPTION_MAX = 200;
+
 interface CreateBody extends TeamBody {
   regionId?: string;
   originName?: string;
@@ -65,11 +68,12 @@ interface CreateBody extends TeamBody {
   destLat?: number;
   destLng?: number;
   departAt?: string;
+  description?: string; // 방 소개 (선택, 200자)
 }
 
 /**
  * 방 만들기: 만든 사람이 방장으로 바로 참여한다. 응답: { id }
- * 팀 정보(maleCount, femaleCount, genderPref, luggageLarge, luggageSmall)는 선택 — 참여 API와 같다
+ * 팀 정보(maleCount, femaleCount, genderPref, luggageLarge, luggageSmall)와 방 소개(description, 200자)는 선택 — 팀 정보는 참여 API와 같다
  */
 export const POST = handle(async (req: Request) => {
   const user = await requireUser();
@@ -96,6 +100,11 @@ export const POST = handle(async (req: Request) => {
   if (departAt.getTime() < Date.now() - 5 * 60 * 1000) throw new ApiError(400, "지난 시간으로는 방을 만들 수 없어요.");
 
   const team = parseTeam(b);
+  const description = String(b.description ?? "").trim().slice(0, DESCRIPTION_MAX);
+  if (description) {
+    const check = checkMessage(description); // 채팅과 같은 금지어 검사
+    if (!check.ok) throw new ApiError(400, check.message);
+  }
 
   const room = await db.$transaction(async (tx) => {
     const created = await tx.room.create({
@@ -111,6 +120,7 @@ export const POST = handle(async (req: Request) => {
         departAt,
         capacity: SERVICE_CONFIG.vehicleCapacity,
         hostId: user.id,
+        description: description || null,
         members: { create: { userId: user.id, ...memberData(team, null, null) } },
       },
     });

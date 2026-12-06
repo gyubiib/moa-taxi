@@ -1,10 +1,14 @@
 "use client";
-// 2번 파트: 방 카드 (출발 시간 · 출발지/도착지 · 예상 도착 · 인원 · 모집 상태 · 요금 · 참여/채팅)
+// 2번 파트: 방 카드 (출발 시간 · 출발지/도착지 · 방 소개 · 성별 조건 · 짐 · 예상 도착 · 인원 · 모집 상태 · 요금 · 경유지 경로 · 참여/채팅)
+import { useState } from "react";
+import { StopsMap } from "@/components/StopsMap";
 import { SeatGauge, StatusBadge, TrustBadge } from "@/components/ui";
 import { formatDateTime, formatTime, relativeDeparture } from "@/lib/client";
 import { estimateArrival, formatDuration, TRAFFIC_LABEL } from "@/lib/eta";
 import { formatMoney, formatRate } from "@/lib/fare";
+import { GENDER_PREFS, luggageText } from "@/lib/companion";
 import type { BrowseRoomDto } from "@/lib/roomList";
+import { hasWaypoints } from "@/lib/route";
 
 const LEVEL_COLOR = {
   rush: "bg-rose-50 text-rose-600",
@@ -26,6 +30,9 @@ interface Props {
 }
 
 export function RoomCard({ room, distances, busy, onJoin, onChat }: Props) {
+  const [showRoute, setShowRoute] = useState(false);
+  const rule = GENDER_PREFS.find((g) => g.id === room.genderRule) ?? GENDER_PREFS[0];
+  const waypoints = hasWaypoints(room.stops);
   const eta = estimateArrival(new Date(room.departAt), room.distanceKm, room.regionId);
   const left = room.capacity - room.occupied;
   const recruiting = room.status === "RECRUITING";
@@ -42,6 +49,9 @@ export function RoomCard({ room, distances, busy, onJoin, onChat }: Props) {
     joinDisabled = true;
   } else if (!fitsTeam) {
     joinLabel = left <= 0 ? "자리 없음" : `${left}자리 남음`;
+    joinDisabled = true;
+  } else if (room.joinBlock) {
+    joinLabel = "참여 불가";
     joinDisabled = true;
   }
 
@@ -77,6 +87,16 @@ export function RoomCard({ room, distances, busy, onJoin, onChat }: Props) {
             {distances && <p className="text-[11px] text-rose-600">내 도착지에서 {km(distances.destKm)}</p>}
           </div>
         </div>
+      </div>
+
+      {/* 방 소개 · 성별 조건 · 짐 · 경유 */}
+      {room.description && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">💬 {room.description}</p>}
+      <div className="mt-2 flex flex-wrap gap-1 text-[11px]">
+        <span className={`rounded-full px-2 py-0.5 font-semibold ${room.genderRule === "ANY" ? "bg-slate-100 text-slate-600" : "bg-violet-100 text-violet-700"}`}>
+          {rule.icon} {rule.label}
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">🧳 {luggageText(room.luggage)}</span>
+        {waypoints && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">🗺 경유 {room.stops.length - 2}곳</span>}
       </div>
 
       {/* 예상 도착 */}
@@ -115,6 +135,18 @@ export function RoomCard({ room, distances, busy, onJoin, onChat }: Props) {
           {fare.discountRate > 0 && <p className="font-semibold text-emerald-600">혼자 탈 때보다 {formatRate(fare.discountRate)} 할인</p>}
         </div>
       </div>
+
+      {room.joinBlock && !room.isMember && recruiting && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-600">🚫 {room.joinBlock}</p>}
+
+      {/* 경로 */}
+      <button type="button" onClick={() => setShowRoute((v) => !v)} className="mt-2 text-[11px] font-semibold text-indigo-600">
+        {showRoute ? "경로 접기 ▲" : `🗺 경로 보기${waypoints ? ` (경유 ${room.stops.length - 2}곳)` : ""} ▼`}
+      </button>
+      {showRoute && (
+        <div className="mt-2">
+          <StopsMap stops={room.stops} />
+        </div>
+      )}
 
       {/* 버튼 */}
       <div className="mt-3 grid grid-cols-2 gap-2">

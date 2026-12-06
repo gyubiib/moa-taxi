@@ -2,11 +2,17 @@
 import "server-only";
 import type { Prisma, User } from "@prisma/client";
 import { ApiError, requireUser } from "./api";
+import { db } from "./db";
 import { driverTitle, passengerSeats, type DriverRoomDto, type DriverSettingsDto } from "./driver";
 import { resolveArea } from "./driverAreas";
+import { overlaps } from "./callRules";
+import { roomGenderRule, sumLuggage } from "./companion";
+import { rideWindow } from "./driverCall";
+import { timeZoneOf } from "./eta";
 import { calculateFare } from "./fare";
 import { getRegion } from "./regions";
-import { occupiedOf, systemMessage } from "./rooms";
+import { planStops } from "./route";
+import { memberTrip, occupiedOf, prefOf, systemMessage } from "./rooms";
 import { trustOf } from "./trust";
 import type { RoomStatus } from "./types";
 
@@ -38,7 +44,33 @@ export function toDriverSettings(u: User): DriverSettingsDto {
   };
 }
 
-export function toDriverRoom(room: DriverRoomRow, driverId: string): DriverRoomDto | null {
+/* ---------- 운행 시간 겹침 (4번: 기사님이 운행이 겹치지 않게만 잡도록) ---------- */
+
+type RideRow = { id: string; departAt: Date; distanceKm: number; regionId: string; originName: string };
+
+/** 오후 2:30 (지역 현지 시각) */
+function localTime(d: Date, regionId: string) {
+  return new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: timeZoneOf(regionId) }).format(d);
+}
+
+/**
+ * room 의 운행 시간(출발 ~ 예상 도착, 급한 콜과 같은 rideWindow)이 내가 맡은 운행(mine)과 겹치면 안내 문구, 아니면 null
+ */
+export function conflictWith(room: RideRow, mine: RideRow[]): string | null {
+  const w = rideWindow(room);
+  const hit = mine.find((m) => m.id !== room.id && overlaps(w, rideWindow(m)));
+  return hit ? `${localTime(hit.departAt, hit.regionId)} ${hit.originName} 출발 운행과 시간이 겹쳐요.` : null;
+}
+
+/** 내가 맡은(완료 전) 운행들 */
+export async function myActiveRides(driverId: string, tx: Prisma.TransactionClient = db): Promise<RideRow[]> {
+  return tx.room.findMany({
+    where: { driverId, completedAt: null, departAt: { gte: new Date(Date.now() - 12 * 60 * 60000) } },
+    select: { id: true, departAt: true, distanceKm: true, regionId: true, originName: true },
+  });
+}
+
+export function toDriverRoom(room: DriverRoomRow, driverId: string, mine: RideRow[] = []): DriverRoomDto | null {
   const region = getRegion(room.regionId);
   if (!region) return null;
   const occupied = occupiedOf(room);
@@ -63,20 +95,35 @@ export function toDriverRoom(room: DriverRoomRow, driverId: string): DriverRoomD
     status: room.status as RoomStatus,
     area: resolveArea(room.originLat, room.originLng),
     destArea: resolveArea(room.destLat, room.destLng),
-    members: room.members.map((m) => ({
-      userId: m.userId,
-      name: m.user.name,
-      trust: trustOf(m.user),
-      teamSize: m.teamSize,
-      confirmed: m.confirmed,
-      isHost: m.userId === room.hostId,
-    })),
+    members: room.members.map((m) => {
+      const t = memberTrip(room, m);
+      return {
+        userId: m.userId,
+        name: m.user.name,
+        trust: trustOf(m.user),
+        teamSize: m.teamSize,
+        confirmed: m.confirmed,
+        isHost: m.userId === room.hostId,
+        maleCount: m.maleCount,
+        femaleCount: m.femaleCount,
+        genderPref: prefOf(m),
+        luggageLarge: m.luggageLarge,
+        luggageSmall: m.luggageSmall,
+        originName: t.origin.name,
+        destName: t.dest.name,
+      };
+    }),
     allConfirmed: room.members.length > 0 && room.members.every((m) => m.confirmed),
     assignment: room.driverId === driverId ? "mine" : "open",
     driverConfirmed: room.driverConfirmed,
     completedAt: room.completedAt ? room.completedAt.toISOString() : null,
     fare,
     urgent: false, // 기사님별로 GET /api/driver/rooms 에서 채운다
+    description: room.description,
+    genderRule: roomGenderRule(room.members.map((m) => ({ genderPref: prefOf(m) }))),
+    luggage: sumLuggage(room.members),
+    stops: planStops(room.members.map((m) => ({ teamName: m.user.name, ...memberTrip(room, m) }))),
+    conflict: room.driverId === driverId ? null : conflictWith(room, mine),
   };
 }
 

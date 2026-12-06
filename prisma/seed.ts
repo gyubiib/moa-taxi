@@ -57,12 +57,13 @@ type RoomSeed = {
   host: string;
   members: MemberSeed[]; // 첫 번째가 방장
   driver?: string;
+  description?: string; // 방 소개 (2번 방 목록·4번 기사님 화면에 표시)
   chat?: [string, string][]; // [사용자 key, 메시지]
 };
 
 const ROOMS: RoomSeed[] = [
   {
-    region: "jeju", from: "제주국제공항", to: "중문관광단지", inMinutes: 180, host: "A", driver: "D1",
+    region: "jeju", from: "제주국제공항", to: "중문관광단지", description: "친구랑 둘이 중문 호텔 가요. 큰 캐리어 2개 있어요!", inMinutes: 180, host: "A", driver: "D1",
     members: [
       { user: "A", size: 2, f: 2, big: 2 },
       { user: "B", size: 1, m: 1, small: 1, to: { name: "색달해수욕장", lat: 33.2436, lng: 126.4096 } },
@@ -92,7 +93,7 @@ const ROOMS: RoomSeed[] = [
     chat: [["C", "곧 출발인데 기사님이 아직 안 잡혔네요 😥"]],
   },
   {
-    region: "jeju", from: "동문재래시장", to: "협재해수욕장", inMinutes: 300, host: "P3",
+    region: "jeju", from: "동문재래시장", to: "협재해수욕장", description: "협재에서 노을 보러 가요 🌅 조용히 가실 분 환영해요.", inMinutes: 300, host: "P3",
     members: [{ user: "P3", size: 3, f: 3, pref: "FEMALE_ONLY", small: 3 }],
     chat: [["P3", "협재에서 노을 보실 분~ 여자 셋이서 출발해요. 여성분만 함께해요!"]],
   },
@@ -105,7 +106,7 @@ const ROOMS: RoomSeed[] = [
     chat: [["P4", "해운대 숙소로 바로 가요!"], ["C", "저희도 해운대 근처예요. 국내선 도착장에서 봬요"]],
   },
   {
-    region: "gangneung", from: "강릉역", to: "안목해변 커피거리", inMinutes: 240, host: "P3",
+    region: "gangneung", from: "강릉역", to: "안목해변 커피거리", description: "카페거리 가는 분 같이 가요~", inMinutes: 240, host: "P3",
     members: [{ user: "P3", size: 1, f: 1, small: 1 }],
   },
   {
@@ -125,7 +126,7 @@ const ROOMS: RoomSeed[] = [
     members: [{ user: "P4", size: 4, m: 2, f: 2, big: 4 }],
   },
   {
-    region: "bangkok", from: "수완나품공항", to: "카오산로드", inMinutes: 480, host: "P2",
+    region: "bangkok", from: "수완나품공항", to: "카오산로드", description: "Late arrival, sharing to Khao San. 한국어 가능해요.", inMinutes: 480, host: "P2",
     members: [{ user: "P2", size: 1, m: 1, small: 1 }],
   },
 ];
@@ -183,6 +184,7 @@ async function main() {
         capacity: SERVICE_CONFIG.vehicleCapacity,
         hostId: ids[r.host],
         driverId: r.driver ? ids[r.driver] : null,
+        description: r.description ?? null,
       },
     });
 
